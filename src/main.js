@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd, branches, nearBranch, village } from './world.js';
 import { makeBus, makeCar } from './bus.js';
 import { addScenery, blobShadow } from './extras.js';
+import { addStreetDetails } from './detail.js';
 import { skyU, makeSky, makeEnv, makeComposer } from './gfx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,7 @@ const { composer, bloom } = makeComposer(renderer, scene, camera);
 composer.setPixelRatio(PR); composer.setSize(W, H);
 const B = makeBus(); scene.add(B.bus);
 addScenery(scene);
+addStreetDetails(scene);
 B.bus.add(blobShadow(2.6, 13));
 
 /* ---------- time of day & weather ---------- */
@@ -79,8 +81,8 @@ rainMesh.frustumCulled = false; rainMesh.visible = false; scene.add(rainMesh);
 /* ---------- state ---------- */
 const startStop = world.stops[0];
 let manualTickets = true;
-const st = { x: 0, z: 0, h: 0, v: 0, steer: 0, throttle: 0, brake: 0, gear: 1, rpm: 600, ratio: 1, park: true, air: 9, retarder: 0, cruise: 0, door: false, doorK: 0, blink: 0, lights: 0, wipers: false, odo: 0, fuel: 96 };
-function placeAt(s, off) { const p = at(s, off); Object.assign(st, { x: p.x, z: p.z, h: p.h, v: 0, steer: 0, cruise: 0 }); }
+const st = { x: 0, z: 0, h: 0, v: 0, steer: 0, aim: 0, rate: 0, throttle: 0, brake: 0, gear: 1, rpm: 600, ratio: 1, park: true, air: 9, retarder: 0, cruise: 0, door: false, doorK: 0, blink: 0, lights: 0, wipers: false, odo: 0, fuel: 96 };
+function placeAt(s, off) { const p = at(s, off); Object.assign(st, { x: p.x, z: p.z, h: p.h, v: 0, steer: 0, aim: 0, rate: 0, cruise: 0 }); }
 placeAt(startStop.s - 16, LANE[1]);
 
 const job = { target: 0, phase: 'load', timer: 0, board: 0, alight: 0, pax: 0, money: 0, rating: 100, deadline: 0, trips: 0, waiting: 9 };
@@ -165,7 +167,7 @@ const actions = {
     let s = n ? n.s : path.reduce((m, p) => { const d = Math.hypot(p.x - st.x, p.z - st.z); return d < m[0] ? [d, p.s] : m; }, [1e9, 0])[1];
     const b = nearBranch(st.x, st.z), m = at(s);
     if (b && b.d < Math.hypot(m.x - st.x, m.z - st.z)) {
-      const p = b.p; Object.assign(st, { x: p.x - p.tz * 2.2, z: p.z + p.tx * 2.2, h: Math.atan2(p.tx, p.tz), v: 0, steer: 0, cruise: 0 });
+      const p = b.p; Object.assign(st, { x: p.x - p.tz * 2.2, z: p.z + p.tx * 2.2, h: Math.atan2(p.tx, p.tz), v: 0, steer: 0, aim: 0, rate: 0, cruise: 0 });
     } else placeAt(s, LANE[1]);
     st.park = true; penalty('tow', 5, 'Эвакуация на дорогу', 1);
   },
@@ -202,7 +204,7 @@ wheelEl.addEventListener('pointerdown', (e) => { e.preventDefault(); wheelEl.set
 wheelEl.addEventListener('pointermove', (e) => {
   if (e.pointerId !== wheelInput.id) return;
   const a = angleOf(e); let d = a - wheelInput.last; d = Math.atan2(Math.sin(d), Math.cos(d));
-  wheelInput.last = a; st.steer = clamp(st.steer + d / 2.4, -1, 1);
+  wheelInput.last = a; st.aim = clamp(st.aim + d / 3.8, -1, 1);
 });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) wheelEl.addEventListener(ev, () => (wheelInput.id = null));
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -346,9 +348,14 @@ function physics(dt) {
   // steering: positive = right. Less lock at speed, self-centres when rolling.
   const lock = 0.72 / (1 + Math.abs(st.v) / 7);
   const want = (right ? 1 : 0) - (left ? 1 : 0);
-  if (want) st.steer = clamp(st.steer + want * dt * (Math.sign(st.steer) !== want ? 2.2 : 0.8), -1, 1);
-  else if (wheelInput.id === null) st.steer -= clamp(st.steer, -dt * 1.4, dt * 1.4) * Math.min(1, Math.abs(st.v) / 3);
-
+  if (want) st.aim = clamp(st.aim + want * dt * (Math.sign(st.aim) !== want ? 1.6 : 0.65), -1, 1);
+  else if (wheelInput.id === null) {
+    // the wheel returns gently, faster the faster the bus rolls
+    st.aim *= Math.exp(-dt * Math.min(2.2, Math.abs(st.v) * 0.35));
+  }
+  // critically damped follow: no jerks when the thumb twitches
+  st.rate += ((st.aim - st.steer) * 55 - st.rate * 15) * dt;
+  st.steer = clamp(st.steer + st.rate * dt, -1, 1);
   const speed = Math.abs(st.v);
   if ((st.brake > 0.05 || st.park) && st.cruise) st.cruise = 0;
   let thr = st.throttle;
@@ -369,7 +376,7 @@ function physics(dt) {
   st.v = v;
   accel = accel * 0.9 + ((v - prev) / dt) * 0.1;
 
-  const delta = st.steer * lock;
+  const delta = Math.sign(st.steer) * Math.abs(st.steer) ** 1.35 * lock; // finer near the centre
   let yaw = -(st.v / WB) * Math.tan(delta);
   const latMax = (rain ? 3.0 : 4.5);
   if (Math.abs(yaw * st.v) > latMax) yaw = (Math.sign(yaw) * latMax) / Math.max(speed, 0.1);
@@ -645,6 +652,19 @@ function updateHud(info, dt) {
   hudT -= dt; if (hudT > 0) return; hudT = 0.12;
   const limit = currentLimit();
   drawDash(limit); drawMap();
+  {
+    const g = B.navCanvas.getContext('2d'), k = 0.55;
+    g.fillStyle = '#101a26'; g.fillRect(0, 0, 256, 192);
+    g.save(); g.translate(128, 130); g.rotate(st.h - Math.PI); g.scale(-1, 1); g.scale(k, k); g.translate(-st.x, -st.z);
+    g.lineJoin = g.lineCap = 'round';
+    g.strokeStyle = '#5b6b80'; g.lineWidth = 9;
+    for (const b of branches) { g.beginPath(); b.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); }
+    g.strokeStyle = '#3aa8ff'; g.lineWidth = 17; g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.closePath(); g.stroke();
+    g.restore();
+    g.fillStyle = '#2ee66b'; g.beginPath(); g.moveTo(128, 116); g.lineTo(138, 142); g.lineTo(128, 136); g.lineTo(118, 142); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 20px Arial'; g.textAlign = 'left'; g.fillText(`${world.stops[job.target].city.name}`, 8, 24);
+    B.navTex.needsUpdate = true;
+  }
   const stop = world.stops[job.target];
   const left = job.deadline - clock;
   $('task').innerHTML = job.phase === 'drive'
@@ -694,7 +714,7 @@ function updateCamera(dt) {
     camera.position.copy(B.bus.localToWorld(view === 0 ? camPos.set(0.62, 2.42 + clamp(-accel, -3, 3) * 0.004, 4.78) : camPos.set(0, 2.75, -5.9)));
     camera.rotation.set((view === 0 ? (W / H > 1.9 ? -0.12 : -0.1) : -0.12) + lookPitch + accel * 0.003, st.h + Math.PI + lookYaw, 0, 'YXZ');
   } else {
-    const d = view === 1 ? 23 : 8, hgt = view === 1 ? 8 : 60, a = st.h + lookYaw;
+    const d = view === 1 ? 18 : 8, hgt = view === 1 ? 5.5 : 60, a = st.h + lookYaw;
     camTarget.set(st.x - Math.sin(a) * d, hgt - lookPitch * 10, st.z - Math.cos(a) * d);
     camera.position.lerp(camTarget, camera.position.distanceTo(camTarget) > 60 ? 1 : Math.min(1, dt * 6));
     camera.lookAt(st.x + Math.sin(st.h) * (view === 1 ? 4 : 10), 2, st.z + Math.cos(st.h) * (view === 1 ? 4 : 10));
@@ -718,7 +738,7 @@ function render(dt) {
   B.bus.rotation.x = clamp(-accel * 0.0035, -0.02, 0.02);
   const lock = 0.72 / (1 + Math.abs(st.v) / 7);
   for (const w of B.wheels) { w.spin.rotation.x += (st.v / 0.53) * dt; w.pivot.rotation.y = w.front ? -st.steer * lock : 0; }
-  B.steering.rotation.z = st.steer * 2.6;
+  B.steering.rotation.z = st.steer * 3.8;
   st.doorK += clamp((st.door ? 1 : 0) - st.doorK, -dt, dt);
   B.doors.forEach((d) => { d.position.x = -1.285 - Math.min(st.doorK * 4, 1) * 0.12; d.position.z = d.userData.z ??= d.position.z; d.position.z = d.userData.z - clamp((st.doorK - 0.25) / 0.75, 0, 1) * 1.1; });
   const on = Math.floor(clock * 2.6) % 2 === 0;
@@ -765,16 +785,16 @@ function render(dt) {
   }
   if (view === 0) {
     if (frame % 2 === 0) {
-      B.ext.visible = true; B.cab.visible = false; rainMesh.visible = false;
+      B.ext.visible = true; B.cab.visible = false; rainMesh.visible = false; B.extMirrors.visible = false;
       renderer.shadowMap.autoUpdate = false;
       for (const m of mirrors) { renderer.setRenderTarget(m.rt); renderer.clear(); renderer.render(scene, m.cam); }
       renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = true;
-      B.ext.visible = false; B.cab.visible = true; rainMesh.visible = rain;
+      B.ext.visible = false; B.cab.visible = true; rainMesh.visible = rain; B.extMirrors.visible = true;
     }
   }
   skyU.time.value = clock;
   composer.render(dt);
-  wheelEl.style.transform = `rotate(${st.steer * 140}deg)`;
+  wheelEl.style.transform = `rotate(${st.aim * 218}deg)`;
   if (view === 0) { layoutMirrors(); renderer.clearDepth(); renderer.render(hudScene, hudCam); }
   frame++;
 }

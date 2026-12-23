@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { normalMap, crownGeometry, pineGeometry, grassTuft } from './gfx.js';
+import { pavingMaterial, roofTileTexture } from './detail.js';
 
 export const HALF = 8.6; // half width of the main road
 export const LANE = [2.25, 6.0]; // lane centres, right of the centre line
@@ -173,20 +174,23 @@ export function textSign(lines, bg, fg, w = 512, h = 256) {
 }
 
 export function buildWorld(scene) {
-  const asphaltTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#47484b'; g.fillRect(0, 0, w, h); noise(g, w, h, 26000, 48, 108);
+  const asphaltTex = canvasTex(1024, 1024, (g, w, h) => {
+    g.fillStyle = '#47484b'; g.fillRect(0, 0, w, h); noise(g, w, h, 100000, 46, 110);
+    for (let i = 0; i < 2600; i++) { g.fillStyle = `hsla(${R(20, 220)},8%,${R(50, 72)}%,.5)`; g.beginPath(); g.arc(rnd() * w, rnd() * h, R(1, 2.6), 0, 7); g.fill(); }
+    for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(25,25,28,.35)'; g.fillRect(R(80, w - 200), R(80, h - 200), R(60, 150), R(80, 220)); }
     for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(20,20,22,.35)'; g.lineWidth = 1; let x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += R(-9, 9); y += R(2, 14); g.lineTo(x, y); } g.stroke(); }
     for (const x of [0.2, 0.8]) { g.fillStyle = 'rgba(15,15,18,.12)'; g.fillRect(x * w - 30, 0, 60, h); }
   });
   const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, normalMap: normalMap(512, 9000, 2.2, 1.6), roughness: 0.88 });
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.6 });
-  const walkMat = new THREE.MeshStandardMaterial({ color: 0x8f8c86, roughness: 0.95 });
+  const walkMat = pavingMaterial();
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb8bec4, roughness: 0.4, metalness: 0.7, side: THREE.DoubleSide });
 
   // ground
-  const grass = canvasTex(512, 512, (g, w, h) => {
+  const grass = canvasTex(1024, 1024, (g, w, h) => {
     g.fillStyle = '#56703a'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 24000; i++) {
+    for (let i = 0; i < 160; i++) { g.fillStyle = `hsla(${R(55, 110)},${R(25, 45)}%,${R(22, 42)}%,.22)`; g.beginPath(); g.arc(rnd() * w, rnd() * h, R(20, 90), 0, 7); g.fill(); }
+    for (let i = 0; i < 80000; i++) {
       g.fillStyle = `hsl(${R(70, 105)},${R(25, 45)}%,${R(24, 38)}%)`; g.fillRect(rnd() * w, rnd() * h, 2, 4);
     }
   }, 900, 900);
@@ -284,7 +288,8 @@ export function buildWorld(scene) {
     const tx = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
     return new THREE.MeshStandardMaterial({ map, emissiveMap: tx(lit), emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: tx(rough), roughness: 1, metalness: 0.25 });
   });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x5e3b33, roughness: 0.9 });
+  const tiles = roofTileTexture();
+  const roofMat = new THREE.MeshStandardMaterial({ map: tiles, bumpMap: tiles, bumpScale: 2, roughness: 0.85 });
   const buckets = facades.map(() => new Map());
   const roofs = new Map();
   const trimB = new Map(), shopB = new Map(), awnB = [new Map(), new Map(), new Map()];
@@ -367,7 +372,7 @@ export function buildWorld(scene) {
   buckets.forEach((b, i) => mergeAdd(b, facades[i]));
   mergeAdd(roofs, roofMat);
   mergeAdd(trimB, new THREE.MeshStandardMaterial({ color: 0xbdb7ac, roughness: 0.8 }));
-  mergeAdd(shopB, new THREE.MeshStandardMaterial({ color: 0x23323d, roughness: 0.06, metalness: 0.85 }));
+  mergeAdd(shopB, new THREE.MeshStandardMaterial({ color: 0x7f9aad, roughness: 0.08, metalness: 0.25, emissive: 0x16242e, envMapIntensity: 1.5 }));
   [0x9e2a2b, 0x1f5f8b, 0x2f6b3a].forEach((c, i) => mergeAdd(awnB[i], new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })));
 
   /* ---------- trees, lamps, wind turbines ---------- */

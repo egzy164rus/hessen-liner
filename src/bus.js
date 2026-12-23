@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { textSign } from './world.js';
+import { buildCoach, buildWheel } from './coach.js';
+import { normalMap } from './gfx.js';
 
 const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
 function box(g, mat, w, h, d, x, y, z, round = 0) {
@@ -13,30 +14,13 @@ export function makeBus() {
   const bus = new THREE.Group();
   const ext = new THREE.Group(), cab = new THREE.Group();
   bus.add(ext, cab);
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0x0f8f3e, roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.08 });
   const dark = M(0x15171a, { roughness: 0.5 });
   const glass = M(0x2a3d4c, { roughness: 0.03, metalness: 0.95 });
-  const chrome = M(0xcfd4da, { metalness: 0.9, roughness: 0.2 });
-
-  // body
-  box(ext, paint, 2.55, 1.35, 13, 0, 1.15, 0, 0.18);
-  box(ext, glass, 2.5, 1.25, 12.7, 0, 2.42, -0.05, 0.12);
-  box(ext, paint, 2.55, 0.55, 13, 0, 3.28, 0, 0.22);
-  for (let z = -5.2; z <= 4; z += 1.55) box(ext, dark, 2.54, 1.22, 0.09, 0, 2.42, z);
-  box(ext, paint, 2.54, 1.25, 0.5, 0, 2.42, -6.2);
-  box(ext, M(0xffffff), 1.6, 0.35, 5, 0, 3.66, -1, 0.12);
-  const logoMat = new THREE.MeshStandardMaterial({ map: textSign(['HESSEN LINER'], '#17a34a', '#ffffff', 1024, 160), roughness: 0.3 });
-  for (const side of [1, -1]) {
-    const l = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.9), logoMat);
-    l.position.set(side * 1.282, 1.3, -0.6); l.rotation.y = (side * Math.PI) / 2; ext.add(l);
-  }
+  const coach = buildCoach(ext, box);
   const wheels = [];
-  const tyre = new THREE.CylinderGeometry(0.53, 0.53, 0.4, 20); tyre.rotateZ(Math.PI / 2);
-  const rim = new THREE.CylinderGeometry(0.3, 0.3, 0.42, 8); rim.rotateZ(Math.PI / 2);
-  for (const z of [3.9, -2.8, -4.2]) for (const x of [1.1, -1.1]) {
-    const pivot = new THREE.Group(); pivot.position.set(x, 0.53, z);
-    const spin = new THREE.Group();
-    spin.add(new THREE.Mesh(tyre, M(0x0c0c0c, { roughness: 0.95 })), new THREE.Mesh(rim, chrome));
+  for (const z of [3.9, -2.8, -4.2]) for (const x of [1.08, -1.08]) {
+    const pivot = new THREE.Group(); pivot.position.set(x, 0.54, z);
+    const spin = buildWheel(Math.sign(x));
     pivot.add(spin); ext.add(pivot); wheels.push({ pivot, spin, front: z > 0 });
   }
   // lights
@@ -45,14 +29,13 @@ export function makeBus() {
   const blinkL = M(0x553300, { emissive: 0xff9900, emissiveIntensity: 0 });
   const blinkR = blinkL.clone();
   for (const s of [1, -1]) {
-    box(ext, lampM, 0.5, 0.16, 0.05, s * 0.85, 0.8, 6.51);
-    box(ext, tailM, 0.3, 0.4, 0.05, s * 0.95, 1.1, -6.51);
+    for (const x of [0.74, 1.0]) box(ext, lampM, 0.11, 0.11, 0.03, s * x, 0.93, 6.545, 0.05);
+    box(ext, lampM, 0.55, 0.025, 0.02, s * 0.9, 1.08, 6.545);
+    box(ext, tailM, 0.2, 0.85, 0.05, s * 1.05, 1.4, -6.52, 0.02);
     const bm = s > 0 ? blinkL : blinkR;
-    box(ext, bm, 0.18, 0.16, 0.1, s * 1.2, 0.8, 6.46);
-    box(ext, bm, 0.18, 0.16, 0.1, s * 1.2, 1.55, -6.47);
+    box(ext, bm, 0.1, 0.24, 0.06, s * 1.19, 0.95, 6.51, 0.02);
+    box(ext, bm, 0.2, 0.18, 0.05, s * 1.05, 1.92, -6.52, 0.02);
     box(ext, bm, 0.05, 0.12, 0.3, s * 1.28, 0.9, 1.2);
-    box(ext, dark, 0.09, 0.09, 0.8, s * 1.42, 3.0, 6.55);
-    box(ext, dark, 0.14, 0.55, 0.28, s * 1.5, 2.75, 6.9, 0.05);
   }
   const headlights = [];
   for (const s of [0.8, -0.8]) {
@@ -62,14 +45,16 @@ export function makeBus() {
   // doors (front and middle) slide out and back
   const doors = [];
   for (const z of [5.35, -1.1]) {
-    const d = new THREE.Group(); d.position.set(-1.285, 1.55, z);
-    box(d, dark, 0.04, 2.35, 1.15, 0, 0, 0); box(d, glass, 0.05, 1.9, 0.9, -0.005, 0.1, 0);
+    const d = new THREE.Group(); d.position.set(-1.29, 1.62, z);
+    box(d, dark, 0.04, 2.4, 1.15, 0, 0, 0); box(d, glass, 0.05, 1.45, 0.48, -0.005, 0.36, 0.27); box(d, glass, 0.05, 1.45, 0.48, -0.005, 0.36, -0.27);
+    box(d, glass, 0.05, 0.6, 0.48, -0.005, -0.78, 0.27); box(d, glass, 0.05, 0.6, 0.48, -0.005, -0.78, -0.27);
+    box(d, coach.chrome, 0.04, 0.5, 0.03, -0.04, -0.15, 0.06);
     ext.add(d); doors.push(d);
   }
   const destCanvas = document.createElement('canvas'); destCanvas.width = 512; destCanvas.height = 96;
   const destTex = new THREE.CanvasTexture(destCanvas); destTex.colorSpace = THREE.SRGBColorSpace;
-  const dest = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.36), new THREE.MeshBasicMaterial({ map: destTex }));
-  dest.position.set(0, 3.28, 6.512); ext.add(dest);
+  const dest = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.3), new THREE.MeshBasicMaterial({ map: destTex }));
+  dest.position.set(0, 3.06, 6.37); dest.rotation.x = -0.46; ext.add(dest);
 
   /* ---------- cockpit ---------- */
   const plastic = M(0x24272c, { roughness: 0.75 });
@@ -115,6 +100,46 @@ export function makeBus() {
     box(cab, fabric, 0.43, 0.75, 0.12, x, 1.85, z - 0.24, 0.05);
     seats.push([x, 1.45, z]);
   }
+  // grained plastic, woven seats
+  plastic.normalMap = soft.normalMap = trim.normalMap = normalMap(256, 2600, 1.3, 1.6, 3, 3);
+  const weave = document.createElement('canvas'); weave.width = weave.height = 128;
+  {
+    const g = weave.getContext('2d'); g.fillStyle = '#1d4a84'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 128; i += 4) { g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(i, 0, 2, 128); g.fillRect(0, i, 128, 1); }
+    for (let i = 0; i < 40; i++) { g.fillStyle = ['#e2b93b', '#7fd0e0', '#c0392b'][i % 3]; g.fillRect((i * 37) % 124, (i * 53) % 124, 4, 4); }
+  }
+  fabric.map = new THREE.CanvasTexture(weave); fabric.map.colorSpace = THREE.SRGBColorSpace; fabric.color.set(0xffffff);
+  const chromeM = M(0xd0d5da, { metalness: 0.95, roughness: 0.2 }), white = M(0xe8e8e4), red = M(0xc0261c);
+  const cyl = (mat, r, h, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); cab.add(m); return m; };
+  // switch rows and air vents on the dashboard
+  for (let i = 0; i < 9; i++) box(cab, M(i === 4 ? 0x9b1c14 : 0x40454d, { roughness: 0.4 }), 0.055, 0.035, 0.05, 0.02 - i * 0.075, 1.845, 5.93, 0.008);
+  for (const x of [1.12, -0.2, -0.95]) { box(cab, soft, 0.24, 0.012, 0.11, x, 1.832, 6.02); for (let k = -0.04; k <= 0.04; k += 0.02) box(cab, trim, 0.21, 0.012, 0.006, x, 1.842, 6.02 + k); }
+  // navigator with a live map
+  const navCanvas = document.createElement('canvas'); navCanvas.width = 256; navCanvas.height = 192;
+  const navTex = new THREE.CanvasTexture(navCanvas); navTex.colorSpace = THREE.SRGBColorSpace;
+  box(cab, soft, 0.36, 0.27, 0.04, 0.0, 2.02, 5.93, 0.012);
+  const nav = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.23), new THREE.MeshBasicMaterial({ map: navTex, toneMapped: false }));
+  nav.position.set(0, 2.02, 5.905); nav.rotation.y = Math.PI; cab.add(nav);
+  box(cab, soft, 0.04, 0.1, 0.04, 0.0, 1.86, 5.93);
+  // ticket printer, cash tray, coffee, microphone
+  box(cab, trim, 0.26, 0.16, 0.3, -0.36, 1.9, 5.88, 0.03); box(cab, white, 0.12, 0.005, 0.11, -0.36, 1.983, 5.82);
+  box(cab, soft, 0.34, 0.05, 0.2, -0.72, 1.855, 5.9, 0.01);
+  for (let i = 0; i < 5; i++) cyl(M(i % 2 ? 0xc9a227 : 0xb8bcc2, { metalness: 0.9, roughness: 0.3 }), 0.022, 0.02 + i * 0.006, -0.6 - i * 0.058, 1.89, 5.9);
+  cyl(red, 0.032, 0.09, 1.14, 1.855, 5.55); cyl(white, 0.035, 0.012, 1.14, 1.906, 5.55);
+  cyl(soft, 0.008, 0.3, 0.2, 1.95, 5.78, -0.5); cyl(chromeM, 0.025, 0.05, 0.2, 2.09, 5.71, -0.5);
+  // stalks on the steering column, hand brake, gear buttons
+  cyl(soft, 0.014, 0.24, 0.92, 1.74, 5.56, 0, 1.35); cyl(soft, 0.014, 0.24, 0.32, 1.74, 5.56, 0, -1.35);
+  cyl(chromeM, 0.016, 0.16, 1.05, 1.9, 5.1, -0.3); cyl(red, 0.035, 0.06, 1.05, 1.99, 5.075, -0.3);
+  // sun blind, interior mirror, fire extinguisher, handrails, emergency hammer
+  box(cab, soft, 2.2, 0.2, 0.03, 0, 3.1, 6.3);
+  box(cab, soft, 0.5, 0.16, 0.05, -0.15, 3.0, 6.18, 0.03); box(cab, M(0x9fb4c4, { metalness: 1, roughness: 0.05 }), 0.45, 0.12, 0.01, -0.15, 3.0, 6.148);
+  cyl(red, 0.07, 0.34, -1.1, 1.2, 5.6); cyl(chromeM, 0.02, 1.6, -0.62, 2.1, 4.55); cyl(chromeM, 0.02, 1.0, -0.9, 1.9, 4.55, 0, Math.PI / 2);
+  for (let z = -5.2; z <= 3.2; z += 1.9) cyl(chromeM, 0.016, 2.3, -0.22, 2.15, z);
+  // headrests, armrests and reading lights
+  for (const [x, y, z] of seats) { box(cab, white, 0.26, 0.17, 0.135, x, y + 0.72, z - 0.24, 0.03); box(cab, soft, 0.05, 0.05, 0.36, x + 0.22 * Math.sign(x), y + 0.22, z - 0.02, 0.015); }
+  const lampStrip = M(0xffffff, { emissive: 0xfff1d6, emissiveIntensity: 0.6 });
+  for (const x of [0.86, -0.86]) box(cab, lampStrip, 0.04, 0.012, 9, x, 2.94, -1.2);
+
   // passengers (hidden until they board)
   const skin = [0xf1c7a5, 0xc68a63, 0x8d5a3b].map((c) => M(c));
   const shirts = [0xc0392b, 0x2c3e50, 0xe2b93b, 0x7d3c98, 0xecf0f1, 0x117a65].map((c) => M(c));
@@ -141,7 +166,7 @@ export function makeBus() {
     g.fillStyle = '#ffb020'; g.font = 'bold 52px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, 256, 50, 490); destTex.needsUpdate = true;
   }
-  return { bus, ext, cab, wheels, doors, steering, dashCanvas, dashTex, lampM, tailM, blinkL, blinkR, headlights, riders, cabinLight, dashLight, wipers, setDest };
+  return { bus, ext, cab, navCanvas, navTex, extMirrors: coach.mirrors, wheels, doors, steering, dashCanvas, dashTex, lampM, tailM, blinkL, blinkR, headlights, riders, cabinLight, dashLight, wipers, setDest };
 }
 
 const carGlass = M(0x233240, { roughness: 0.03, metalness: 0.95 });
