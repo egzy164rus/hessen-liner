@@ -10,6 +10,17 @@ function solid(build, width, mat, bevel = 0.09) {
   g.rotateY(-Math.PI / 2); g.translate((width - bevel * 2) / 2, 0, 0);
   const m = new THREE.Mesh(g, mat); m.castShadow = true; return m;
 }
+/* drop the lid of the lower body so the saloon floor and seats show through the windows */
+function openTop(geo, y) {
+  const p = geo.attributes.position, keep = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), t = new THREE.Triangle();
+  for (let i = 0; i < p.count; i += 3) {
+    t.set(a.fromBufferAttribute(p, i), b.fromBufferAttribute(p, i + 1), c.fromBufferAttribute(p, i + 2));
+    const n = t.getNormal(new THREE.Vector3());
+    if (!(a.y > y && b.y > y && c.y > y && n.y > 0.9)) keep.push(i, i + 1, i + 2);
+  }
+  geo.setIndex(keep);
+}
 const ARCHES = [-4.2, -2.8, 3.9], AR = 0.64;
 function skirt(s, y0, y1) {
   s.moveTo(-6.45, y0);
@@ -55,12 +66,14 @@ function plate(text) {
 export function buildCoach(ext, box) {
   const paint = new THREE.MeshPhysicalMaterial({ color: GREEN, roughness: 0.3, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05 });
   const silver = new THREE.MeshPhysicalMaterial({ color: 0xe4e8ec, roughness: 0.25, metalness: 0.6, clearcoat: 1 });
-  const glass = std(0x6b8aa3, { roughness: 0.03, metalness: 0.92, envMapIntensity: 1.6 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x30424f, roughness: 0.02, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2, transparent: true, opacity: 0.52, depthWrite: false });
   const black = std(0x0d0e10, { roughness: 0.35, metalness: 0.2 });
   const rubber = std(0x0b0b0b, { roughness: 0.95 });
   const chrome = std(0xdde2e8, { metalness: 1, roughness: 0.12 });
 
-  ext.add(solid((s) => skirt(s, 0.42, 1.75), 2.55, paint));
+  const body = solid((s) => skirt(s, 0.42, 1.75), 2.55, paint);
+  openTop(body.geometry, 1.7);
+  ext.add(body);
   // side artwork over the body, with the same wheel arches
   for (const side of [1, -1]) {
     const s = new THREE.Shape(); skirt(s, 0.44, 1.73);
@@ -124,6 +137,7 @@ export function buildCoach(ext, box) {
     const arm = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.045, 8), black); arm.castShadow = true; mirrors.add(arm);
     box(mirrors, black, 0.2, 0.62, 0.24, s * 1.52, 2.52, 6.95, 0.08);
     box(mirrors, chrome, 0.15, 0.4, 0.01, s * 1.52, 2.6, 6.825);
+    box(mirrors, paint, 0.22, 0.2, 0.1, s * 1.52, 2.82, 7.05, 0.05);
     box(mirrors, chrome, 0.15, 0.13, 0.01, s * 1.52, 2.3, 6.825);
   }
   return { paint, mirrors, chrome, black };

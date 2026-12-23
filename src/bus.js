@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { buildCoach, buildWheel } from './coach.js';
 import { normalMap } from './gfx.js';
+import { makePerson } from './people.js';
 
 const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
 function box(g, mat, w, h, d, x, y, z, round = 0) {
@@ -109,6 +110,15 @@ export function makeBus() {
     for (let i = 0; i < 40; i++) { g.fillStyle = ['#e2b93b', '#7fd0e0', '#c0392b'][i % 3]; g.fillRect((i * 37) % 124, (i * 53) % 124, 4, 4); }
   }
   fabric.map = new THREE.CanvasTexture(weave); fabric.map.colorSpace = THREE.SRGBColorSpace; fabric.color.set(0xffffff);
+  fabric.userData.pbr = { name: 'fabric', repeat: [1.5, 1.5], color: 0x8fa6d8 };
+  plastic.userData.pbr = { name: 'leather', repeat: [3, 2], only: ['nor', 'rgh'], rough: 0.9 };
+  soft.userData.pbr = { name: 'leather', repeat: [4, 2], only: ['nor', 'rgh'], rough: 1 };
+  trim.userData.pbr = { name: 'plaster', repeat: [2, 2], only: ['nor'] };
+  // driver
+  {
+    const d = makePerson(1, false); d.position.set(0.62, 0.88, 4.72); d.rotation.y = -Math.PI / 2; d.scale.setScalar(0.96);
+    d.children[0].rotation.z = d.children[1].rotation.z = 1.35; d.userData.driver = true; cab.add(d); bus.userData.driver = d;
+  }
   const chromeM = M(0xd0d5da, { metalness: 0.95, roughness: 0.2 }), white = M(0xe8e8e4), red = M(0xc0261c);
   const cyl = (mat, r, h, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); cab.add(m); return m; };
   // switch rows and air vents on the dashboard

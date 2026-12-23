@@ -32,8 +32,8 @@ table{width:100%;font-size:13px;border-collapse:collapse;margin:8px 0}
 td{padding:2px 6px;border-bottom:1px solid #ffffff22}td b{color:#7fe0a0}
 button{font:inherit}
 #start{font-size:18px;font-weight:700;border:0;border-radius:10px;background:#17a34a;color:#fff;padding:12px 34px;cursor:pointer;margin-top:10px}
-.q{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
-.q button{border:1px solid #ffffff55;background:none;color:#fff;border-radius:8px;padding:7px 14px}
+.q{display:flex;gap:8px;align-items:center;margin-top:5px;font-size:13px}
+.q button{border:1px solid #ffffff55;background:none;color:#fff;border-radius:8px;padding:4px 12px}
 .q button.sel{background:#17a34a;border-color:#17a34a}
 #touch,.tonly{display:none}
 #ticket{position:absolute;left:50%;top:40%;transform:translateX(-50%);background:#0b121cf2;border:1px solid #ffffff44;border-radius:14px;padding:10px 16px;text-align:center;font-size:14px;z-index:4;white-space:nowrap;line-height:1.7}
@@ -79,7 +79,7 @@ button{font:inherit}
 </div>
 <div id="menu"><div class="card">
 <h1>🚌 Hessen Liner</h1>
-<div>Франкфурт → Дармштадт → Майнц. Возите пассажиров, соблюдайте расписание, скорость и светофоры. Теперь можно свернуть на боковые улицы и поехать напрямик через Рюссельсхайм.</div>
+<div>Франкфурт → Оффенбах → Дармштадт → Майнц → Висбаден. Возите пассажиров, соблюдайте расписание, скорость и светофоры. Теперь можно свернуть на боковые улицы и поехать напрямик через Рюссельсхайм.</div>
 <table class="donly">
 <tr><td><b>W / S</b></td><td>газ / тормоз</td><td><b>A / D</b></td><td>руль</td></tr>
 <tr><td><b>Пробел</b></td><td>стояночный тормоз</td><td><b>F</b></td><td>двери</td></tr>
@@ -91,6 +91,7 @@ button{font:inherit}
 <p class="tonly" style="font-size:13px">Как начать: «Двери» → дождитесь посадки → «Двери» → «Ⓟ Тормоз» → ГАЗ. Крутите руль большим пальцем.</p>
 <div class="q">Графика: <button data-q="ultra" class="sel">Ультра</button><button data-q="high">Высокая</button><button data-q="medium">Средняя</button></div>
 <div class="q">Билеты: <button data-t="1" class="sel">Продаю сам</button><button data-t="0">Автоматически</button></div>
+<div class="q">Погода и время: <button data-w="1" class="sel">Меняются сами</button><button data-w="0">Вручную</button></div>
 <div class="q">Карьера: <b id="career"></b></div>
 <button id="start">Начать смену</button>
 </div></div>

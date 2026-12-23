@@ -7,7 +7,7 @@ export function buildStation(scene) {
   let best = 0;
   road.pts.forEach((p, i) => { if (Math.hypot(p.x - village.x - 230, p.z - village.z) < Math.hypot(road.pts[best].x - village.x - 230, road.pts[best].z - village.z)) best = i; });
   const p = road.pts[best], h = Math.atan2(p.tx, p.tz);
-  const g = new THREE.Group(); g.position.set(p.x, 0, p.z); g.rotation.y = h; scene.add(g);
+  const g = new THREE.Group(); g.name = 'station'; g.position.set(p.x, 0, p.z); g.rotation.y = h; scene.add(g);
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
   const add = (w, height, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
   const side = -1; // local -x is to the right of the branch direction

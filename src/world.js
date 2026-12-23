@@ -12,9 +12,9 @@ const R = (a, b) => a + (b - a) * rnd();
 
 /* ---------- main loop: Frankfurt -> Darmstadt -> Mainz -> Frankfurt ---------- */
 const ctrl = [
-  [0, 0], [0, -350], [60, -750], [350, -1200], [420, -1800], [520, -2350], [600, -2800], [560, -3200],
+  [0, 0], [0, -350], [120, -720], [620, -880], [1250, -1050], [1680, -1500], [1600, -2050], [1150, -2350], [720, -2500], [600, -2800], [560, -3200],
   [200, -3450], [-500, -3300], [-1100, -2700], [-1900, -2350], [-2500, -1700], [-3000, -1150],
-  [-3050, -700], [-2850, -300], [-2300, 100], [-1700, 250], [-1000, 650], [-350, 750], [-30, 450],
+  [-3050, -700], [-3100, -50], [-3150, 700], [-2950, 1350], [-2450, 1750], [-1750, 1800], [-1100, 1520], [-500, 1150], [-120, 750], [-10, 380],
 ];
 const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
 curve.arcLengthDivisions = 3000;
@@ -45,8 +45,10 @@ const nearestS = (x, z) => path.reduce((m, p) => {
 
 export const cities = [
   { name: 'Франкфурт', de: 'Frankfurt Hbf', x: 0, z: 0, r: 520, tall: true },
+  { name: 'Оффенбах', de: 'Offenbach Hbf', x: 1680, z: -1500, r: 330 },
   { name: 'Дармштадт', de: 'Darmstadt Hbf', x: 600, z: -2800, r: 430 },
   { name: 'Майнц', de: 'Mainz Hbf', x: -3000, z: -900, r: 430 },
+  { name: 'Висбаден', de: 'Wiesbaden Hbf', x: -2450, z: 1750, r: 380 },
 ];
 cities.forEach((c) => { c.s = nearestS(c.x, c.z); });
 export const circDist = (a, b) => { const d = Math.abs(wrap(a - b)); return Math.min(d, LEN - d); };
@@ -136,7 +138,7 @@ export const onBranch = (x, z, m = 0) => {
 const onPath = (x, z) => { const s = nearestS(x, z), p = at(s); return [p.x, p.z]; };
 export const village = { name: 'Рюссельсхайм', x: -1250, z: -1150 };
 addBranch([onPath(0, -350), [-130, -440], [-450, -640], [-850, -950], [village.x, village.z], [-1700, -1180], [-2200, -930], [-2700, -1000], onPath(-3000, -1150)], 4.6, 100, true);
-addBranch([[village.x, village.z], [-1000, -1500], [-550, -1780], [-150, -2250], [250, -2400], onPath(520, -2350)], 4.6, 100, true);
+addBranch([[village.x, village.z], [-1000, -1500], [-550, -1780], [-150, -2250], [250, -2450], onPath(720, -2500)], 4.6, 100, true);
 for (const c of cities) {
   const offs = [-175, -95, 95, 175];
   for (const side of [-1, 1]) {
@@ -160,7 +162,7 @@ for (const c of cities) {
 /* ---------- textures ---------- */
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  draw(c.getContext('2d', { willReadFrequently: true }), w, h);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -192,8 +194,10 @@ export function buildWorld(scene) {
     for (const x of [0.2, 0.8]) { g.fillStyle = 'rgba(15,15,18,.12)'; g.fillRect(x * w - 30, 0, 60, h); }
   });
   const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, normalMap: normalMap(512, 9000, 2.2, 1.6), roughness: 0.88 });
+  roadMat.userData.pbr = { name: 'asphalt', repeat: [2.5, 2.5], color: 0x9a9a9e };
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.6 });
   const walkMat = pavingMaterial();
+  walkMat.userData.pbr = { name: 'paving', repeat: [4, 4], color: 0xd4d0c8 };
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb8bec4, roughness: 0.4, metalness: 0.7, side: THREE.DoubleSide });
 
   // ground
@@ -206,6 +210,17 @@ export function buildWorld(scene) {
   }, 900, 900);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000, 140, 140), new THREE.MeshStandardMaterial({ map: grass, normalMap: normalMap(256, 2500, 3, 2.5, 900, 900), roughness: 1, envMapIntensity: 0.35 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(-1200, -0.3, -1400); ground.receiveShadow = true;
+  ground.material.userData.pbr = { name: 'grass', repeat: [3200, 3200], color: 0xd9e4c4 };
+  {
+    // broad light and dark patches so the repeating photo is not noticeable
+    const p = ground.geometry.attributes.position, c = [];
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i) / 100, y = p.getY(i) / 100;
+      const k = 0.86 + 0.13 * Math.sin(x * 0.9 + Math.sin(y * 0.6) * 2) * Math.cos(y * 1.3) + 0.08 * Math.sin((x + y) * 3.7);
+      c.push(k * 1.03, k, k * 0.92);
+    }
+    ground.geometry.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); ground.material.vertexColors = true;
+  }
   scene.add(ground);
 
   // ribbon along the loop between offsets a..b, split in chunks so culling works
@@ -263,6 +278,7 @@ export function buildWorld(scene) {
     water.rotation.x = -Math.PI / 2; water.rotation.z = p.h; water.position.set(p.x, -0.12, p.z);
     scene.add(water);
     const stone = new THREE.MeshStandardMaterial({ color: 0xa79a86 });
+    stone.userData.pbr = { name: 'concrete', repeat: [1, 6], color: 0xffffff };
     for (const off of [-HALF - 1.6, HALF + 1.6]) ribbon(off, off + 0.3, 0.02, stone, riverS - 55, riverS + 55, 0, 0, 1.1);
   }
 
@@ -270,13 +286,21 @@ export function buildWorld(scene) {
   const facades = [0xc9b8a0, 0x9fb0bd, 0xb5684e, 0xd8d3c8, 0x7d8a94, 0xc7a15a].map((col, fi) => {
     const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 512; return c; };
     const lit = mk(), rough = mk(), bump = mk();
-    const lg = lit.getContext('2d'), rg = rough.getContext('2d'), bg = bump.getContext('2d');
+    const lg = lit.getContext('2d', { willReadFrequently: true }), rg = rough.getContext('2d', { willReadFrequently: true }), bg = bump.getContext('2d', { willReadFrequently: true });
     lg.fillStyle = '#000'; lg.fillRect(0, 0, 512, 512); rg.fillStyle = '#e0e0e0'; rg.fillRect(0, 0, 512, 512);
     const brick = fi === 2 || fi === 5;
-    const map = canvasTex(512, 512, (g) => {
+    let wall = null;
+    const paintFront = (g) => {
       g.fillStyle = '#' + col.toString(16).padStart(6, '0'); g.fillRect(0, 0, 512, 512);
-      for (let i = 0; i < 7000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},.07)`; g.fillRect(rnd() * 512, rnd() * 512, brick ? 9 : 3, 3); }
-      if (brick) { g.fillStyle = 'rgba(230,220,200,.25)'; for (let y = 0; y < 512; y += 8) g.fillRect(0, y, 512, 1); }
+      if (wall) {
+        const n = brick ? 3 : 2, size = 512 / n;
+        g.globalCompositeOperation = brick ? 'source-over' : 'multiply';
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g.drawImage(wall, x * size, y * size, size, size);
+        if (brick && fi === 5) { g.globalCompositeOperation = 'multiply'; g.fillStyle = '#ffd9a0'; g.fillRect(0, 0, 512, 512); }
+        g.globalCompositeOperation = 'source-over';
+      }
+      for (let i = 0; i < (wall ? 0 : 7000); i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},.07)`; g.fillRect(rnd() * 512, rnd() * 512, brick ? 9 : 3, 3); }
+      if (brick && !wall) { g.fillStyle = 'rgba(230,220,200,.25)'; for (let y = 0; y < 512; y += 8) g.fillRect(0, y, 512, 1); }
       for (let y = 0; y < 4; y++) {
         g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y * 128 + 122, 512, 6);
         for (let x = 0; x < 4; x++) {
@@ -294,12 +318,17 @@ export function buildWorld(scene) {
           if (rnd() < 0.35) { lg.fillStyle = `hsl(40,90%,${R(45, 72)}%)`; lg.fillRect(X + 6, Y + 6, 68, 78); lg.fillStyle = '#000'; lg.fillRect(X + 38, Y + 6, 4, 78); }
         }
       }
-    });
+    };
+    const map = canvasTex(512, 512, paintFront);
     const tx = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
-    return new THREE.MeshStandardMaterial({ map, emissiveMap: tx(lit), emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: tx(rough), roughness: 1, metalness: 0.25 });
+    const material = new THREE.MeshStandardMaterial({ map, emissiveMap: tx(lit), emissive: 0xffffff, emissiveIntensity: 0, roughnessMap: tx(rough), roughness: 1, metalness: 0.25 });
+    material.userData.wall = brick ? 'brick' : 'plaster';
+    material.userData.repaint = (img) => { wall = img; paintFront(map.image.getContext('2d')); };
+    return material;
   });
   const tiles = roofTileTexture();
   const roofMat = new THREE.MeshStandardMaterial({ map: tiles, bumpMap: tiles, bumpScale: 2, roughness: 0.85 });
+  roofMat.userData.pbr = { name: 'roof', repeat: [6, 1.5], color: 0xffffff };
   const buckets = facades.map(() => new Map());
   const roofs = new Map();
   const trimB = new Map(), shopB = new Map(), awnB = [new Map(), new Map(), new Map()];
@@ -381,7 +410,9 @@ export function buildWorld(scene) {
   });
   buckets.forEach((b, i) => mergeAdd(b, facades[i]));
   mergeAdd(roofs, roofMat);
-  mergeAdd(trimB, new THREE.MeshStandardMaterial({ color: 0xbdb7ac, roughness: 0.8 }));
+  const trimM = new THREE.MeshStandardMaterial({ color: 0xbdb7ac, roughness: 0.8 });
+  trimM.userData.pbr = { name: 'plaster', color: 0xd8d4cc, only: ['col', 'nor'] };
+  mergeAdd(trimB, trimM);
   mergeAdd(shopB, new THREE.MeshStandardMaterial({ color: 0x7f9aad, roughness: 0.08, metalness: 0.25, emissive: 0x16242e, envMapIntensity: 1.5 }));
   [0x9e2a2b, 0x1f5f8b, 0x2f6b3a].forEach((c, i) => mergeAdd(awnB[i], new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })));
 
@@ -406,6 +437,7 @@ export function buildWorld(scene) {
     }
   }
   const trunkM = new THREE.MeshStandardMaterial({ color: 0x4d3a2a, roughness: 1 });
+  trunkM.userData.pbr = { name: 'bark', repeat: [2, 1], color: 0xffffff };
   const leafM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, envMapIntensity: 0.4, normalMap: normalMap(256, 1800, 4, 3, 3, 3) });
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   trees.forEach((list) => {
@@ -476,7 +508,7 @@ export function buildWorld(scene) {
   for (let i = 0; i < 70; i++) {
     const a = (i / 70) * Math.PI * 2;
     const hill = new THREE.Mesh(new THREE.ConeGeometry(R(350, 800), R(90, 300), 9), hillM);
-    hill.position.set(-1200 + Math.cos(a) * R(3800, 4600), 20, -1400 + Math.sin(a) * R(3600, 4400));
+    hill.position.set(-800 + Math.cos(a) * R(4700, 5400), 20, -800 + Math.sin(a) * R(4600, 5300));
     scene.add(hill);
   }
 

@@ -4,6 +4,7 @@ import { makeBus, makeCar } from './bus.js';
 import { addScenery, blobShadow } from './extras.js';
 import { addStreetDetails } from './detail.js';
 import { makePerson } from './people.js';
+import { applyTextures, makePhotoSky } from './assets.js';
 import { buildStation } from './station.js';
 import { skyU, makeSky, makeEnv, makeComposer } from './gfx.js';
 
@@ -35,6 +36,8 @@ const camera = new THREE.PerspectiveCamera(68, W / H, 0.15, 6000);
 
 const sky = makeSky(); scene.add(sky);
 const bakeEnv = makeEnv(renderer);
+const photoSky = makePhotoSky(renderer);
+let skyRequest = 0, photoSun = null;
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x55503f, 1.2);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
 sun.castShadow = true; sun.shadow.mapSize.set(Math.min(4096, renderer.capabilities.maxTextureSize), Math.min(4096, renderer.capabilities.maxTextureSize));
@@ -74,6 +77,42 @@ function applyEnv() {
   world.lampHead.emissiveIntensity = t.night > 0.3 ? 4 : 0;
   world.roadMat.roughness = rain ? 0.14 : 0.88; world.roadMat.metalness = rain ? 0.45 : 0; world.roadMat.normalScale.setScalar(rain ? 0.25 : 1);
   B.cabinLight.intensity = t.night > 0.8 ? 1.2 : 0; B.dashLight.intensity = t.night * 0.6;
+  const name = t.night > 0.8 ? 'night' : rain ? 'overcast' : timeIdx === 0 ? 'day' : 'sunset';
+  const request = ++skyRequest;
+  photoSky(name).then((p) => {
+    if (request !== skyRequest) return;
+    scene.background = p.background; sky.visible = false;
+    scene.backgroundIntensity = name === 'night' ? 0.3 : name === 'sunset' ? 0.8 : rain ? 0.75 : 1.15;
+    scene.environment = p.env;
+    // the sky photos were shot with very different exposures, so each needs its own strength
+    scene.environmentIntensity = { day: 0.85, sunset: 0.3, overcast: 0.4, night: 0.12 }[name];
+    hemi.intensity = { day: 1.15, sunset: 0.45, overcast: 0.6, night: 0.2 }[name];
+    photoSun = name === 'night' ? null : p.sun;
+    scene.fog.color.copy(p.horizon).multiplyScalar(name === 'night' ? 0.9 : 0.85);
+  }).catch(() => { sky.visible = true; scene.background = null; photoSun = null; });
+}
+
+/* time and weather change by themselves during a shift, behind a short fade */
+let autoWeather = true, weatherTimer = 150, fade = null;
+const CYCLE = [0, 1, 2, 3];
+function updateWeather(dt) {
+  if (autoWeather) {
+    weatherTimer -= dt;
+    if (weatherTimer <= 0 && !fade) {
+      weatherTimer = 150;
+      fade = { t: 0, swapped: false, apply() {
+        timeIdx = CYCLE[(CYCLE.indexOf(timeIdx) + 1) % CYCLE.length];
+        rain = Math.random() < 0.25; applyEnv();
+        toast(`${TIMES[timeIdx].n}${rain ? ', начинается дождь. Включите дворники' : ''}`);
+        if (TIMES[timeIdx].night > 0.3 && !st.lights) setTimeout(() => toast('Темнеет: включите фары'), 3800);
+      } };
+    }
+  }
+  if (!fade) return;
+  fade.t += dt;
+  if (!fade.swapped && fade.t > 0.9) { fade.swapped = true; fade.apply(); }
+  renderer.toneMappingExposure = Math.max(0.06, Math.abs(fade.t - 0.9) / 0.9);
+  if (fade.t > 1.8) { fade = null; renderer.toneMappingExposure = 1; }
 }
 const rainN = 2200, rainPos = new Float32Array(rainN * 6);
 const drops = Array.from({ length: rainN }, () => [Math.random() * 50 - 25, Math.random() * 18, Math.random() * 50 - 25]);
@@ -229,6 +268,10 @@ document.querySelectorAll('[data-t]').forEach((el) => (el.onclick = () => {
   manualTickets = el.dataset.t === '1';
   document.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('sel', x === el));
 }));
+document.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => {
+  autoWeather = el.dataset.w === '1';
+  document.querySelectorAll('[data-w]').forEach((x) => x.classList.toggle('sel', x === el));
+}));
 $('more').onclick = () => $('extra').classList.toggle('open');
 document.querySelectorAll('[data-q]').forEach((el) => (el.onclick = () => {
   quality = el.dataset.q;
@@ -256,7 +299,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefau
 /* ---------- traffic ---------- */
 const COLORS = [0xb3121b, 0x1b3f8b, 0x111111, 0xdadada, 0x8a9097, 0xf2f2f2, 0x2e6b4f, 0xd98a1f];
 const cars = [];
-const NC = 56;
+const NC = 76;
 for (let i = 0; i < NC; i++) {
   const dir = i % 2 ? 1 : -1;
   const truck = i % 9 === 3;
@@ -529,7 +572,7 @@ function updateJob(dt) {
 /* boarding, alighting and ticket sales */
 const walkers = [];
 let ticket = null, sold = 0;
-const PRICES = { 'Франкфурт': 14, 'Дармштадт': 9, 'Майнц': 12 };
+const PRICES = { 'Франкфурт': 14, 'Оффенбах': 5, 'Дармштадт': 9, 'Майнц': 12, 'Висбаден': 8 };
 const doorPoint = (z) => B.bus.localToWorld(new THREE.Vector3(-1.7, 0, z));
 function spawnWalker(from, to, into, colorIdx) {
   const g = people[colorIdx % people.length].clone(); g.visible = true; g.position.copy(from); scene.add(g);
@@ -645,7 +688,7 @@ function drawDash(limit) {
 }
 const map = $('map'), mc = map.getContext('2d');
 function drawMap() {
-  const W = map.width, k = W / 4300, X = (x) => (x + 3300) * k, Y = (z) => W - (z + 3650) * k - W * 0.0;
+  const W = map.width, k = W / 5500, X = (x) => (x + 3450) * k + W * 0.04, Y = (z) => W - (z + 3550) * k - W * 0.01;
   // north (+z) is up; mirror x so that right turns look right
   const PX = (x) => W - X(x), PY = (z) => Y(z) - 0;
   mc.clearRect(0, 0, W, W);
@@ -739,7 +782,8 @@ const camPos = new THREE.Vector3(), camTarget = new THREE.Vector3();
 function updateCamera(dt) {
   B.bus.updateMatrixWorld();
   const inside = view === 0 || view === 2;
-  B.cab.visible = view !== 3 && view !== 1;
+  B.cab.visible = true;
+  B.bus.userData.driver.visible = view === 1;
   B.ext.visible = !inside;
   B.wipers.forEach((w) => (w.visible = view === 0));
   camera.fov = view === 0 ? (W / H > 1.9 ? 60 : W < H ? 85 : 66) : 60; camera.updateProjectionMatrix();
@@ -762,6 +806,7 @@ function tick(dt) {
   updateTraffic(dt);
   updateLocal(dt);
   updateStrollers(dt);
+  updateWeather(dt);
   refuel(dt);
   autoCancel();
 }
@@ -809,7 +854,8 @@ function render(dt) {
   updateCamera(dt);
   sky.position.copy(camera.position);
   const t = TIMES[timeIdx];
-  sun.position.set(st.x + t.dir[0], t.dir[1], st.z + t.dir[2]); sun.target.position.set(st.x, 0, st.z);
+  if (photoSun) sun.position.set(st.x + photoSun.x * 100, photoSun.y * 100, st.z + photoSun.z * 100);
+  else sun.position.set(st.x + t.dir[0], t.dir[1], st.z + t.dir[2]); sun.target.position.set(st.x, 0, st.z);
   rainMesh.visible = rain;
   if (rain) {
     rainMesh.position.set(camera.position.x, 0, camera.position.z);
@@ -862,5 +908,6 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 applyEnv();
+applyTextures(scene);
 requestAnimationFrame(loop);
-window.__game = { updateJob, st0: () => st, branches, local, st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };
+window.__game = { B, composer, scene, renderer, camera, hemi, sun, sky, render, updateJob, st0: () => st, branches, local, st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };

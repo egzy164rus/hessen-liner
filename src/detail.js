@@ -40,6 +40,8 @@ export function addStreetDetails(scene) {
     paint: new THREE.MeshStandardMaterial({ color: 0xeeeee8, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     kerb: new THREE.MeshStandardMaterial({ color: 0xc2bfb8, roughness: 0.85 }),
   };
+  mats.kerb.userData.pbr = { name: 'concrete', color: 0xe0ddd6 };
+  mats.wood.userData.pbr = { name: 'bark', only: ['nor'] };
   const push = (mat, geo, x, z) => {
     const k = mat + ':' + Math.floor(x / 300) + ',' + Math.floor(z / 300);
     if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(geo);

@@ -7,3 +7,5 @@
 
 ## Сборка
 `npm install && node src/build.mjs`, затем скопировать `bus-simulator.html` в `index.html`.
+
+Текстуры и небо: Poly Haven (https://polyhaven.com), лицензия CC0.
