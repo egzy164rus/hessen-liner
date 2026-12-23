@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd } from './world.js';
+import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd, branches, nearBranch, village } from './world.js';
 import { makeBus, makeCar } from './bus.js';
 import { skyU, makeSky, makeEnv, makeComposer } from './gfx.js';
 
@@ -157,7 +157,11 @@ const actions = {
   KeyR() {
     const n = nearRoad(st.x, st.z);
     let s = n ? n.s : path.reduce((m, p) => { const d = Math.hypot(p.x - st.x, p.z - st.z); return d < m[0] ? [d, p.s] : m; }, [1e9, 0])[1];
-    placeAt(s, LANE[1]); st.park = true; penalty('tow', 5, 'Эвакуация на дорогу', 1);
+    const b = nearBranch(st.x, st.z), m = at(s);
+    if (b && b.d < Math.hypot(m.x - st.x, m.z - st.z)) {
+      const p = b.p; Object.assign(st, { x: p.x - p.tz * 2.2, z: p.z + p.tx * 2.2, h: Math.atan2(p.tx, p.tz), v: 0, steer: 0, cruise: 0 });
+    } else placeAt(s, LANE[1]);
+    st.park = true; penalty('tow', 5, 'Эвакуация на дорогу', 1);
   },
 };
 addEventListener('keydown', (e) => {
@@ -270,6 +274,36 @@ function updateTraffic(dt) {
   }
 }
 
+/* local traffic on the country roads */
+const local = [];
+branches.filter((b) => b.country).forEach((b, bi) => {
+  for (let i = 0; i < 7; i++) {
+    const c = makeCar(COLORS[(i * 3 + bi) % COLORS.length]);
+    Object.assign(c, { b, dir: i % 2 ? 1 : -1, t: ((i + 0.5) / 7) * b.len, v: 0 });
+    scene.add(c.g); local.push(c);
+  }
+});
+function updateLocal(dt) {
+  for (const c of local) {
+    const n = c.b.pts.length - 1, f = clamp((c.t / c.b.len) * n, 0, n - 1e-3), i = Math.floor(f), k = f - i;
+    const a = c.b.pts[i], q = c.b.pts[i + 1], off = c.dir * 2.2;
+    const x = a.x + (q.x - a.x) * k - a.tz * off, z = a.z + (q.z - a.z) * k + a.tx * off;
+    const fx = a.tx * c.dir, fz = a.tz * c.dir;
+    const ahead = (st.x - x) * fx + (st.z - z) * fz, side = Math.abs((st.x - x) * fz - (st.z - z) * fx);
+    let target = 21;
+    if (ahead > 0 && ahead < 40 && side < 3.5) target = Math.max(0, (ahead - 14) * 0.7);
+    for (const o of local) if (o !== c && o.b === c.b && o.dir === c.dir) { const g = (o.t - c.t) * c.dir; if (g > 0 && g < 30) target = Math.min(target, Math.max(0, g - 8)); }
+    c.v = Math.max(0, c.v + clamp((target - c.v) * 1.5, -8, 2.2) * dt);
+    c.t += c.dir * c.v * dt;
+    // at the end of the road the car turns round
+    if (c.t > c.b.len - 25) c.dir = -1; else if (c.t < 25) c.dir = 1;
+    c.g.position.set(x, 0, z); c.g.rotation.y = Math.atan2(fx, fz);
+    c.g.visible = (x - st.x) ** 2 + (z - st.z) ** 2 < 900 * 900;
+    c.tail.emissiveIntensity = target < c.v - 1 ? 3 : 0.3 + TIMES[timeIdx].night;
+    c.head.emissiveIntensity = 0.4 + TIMES[timeIdx].night * 3;
+  }
+}
+
 /* ---------- physics ---------- */
 const MASS = 18500, WB = 7.0;
 let accel = 0, prevS = null, prevLat = 0, clock = 0, over = 0;
@@ -281,7 +315,7 @@ function busPoints(x, z, h) {
 function collide(x, z, h) {
   for (const [px, pz] of busPoints(x, z, h)) {
     const s = hitSolid(px, pz, 1.25); if (s) return s;
-    for (const c of cars) {
+    for (const c of cars.concat(local)) {
       const dx = px - c.g.position.x, dz = pz - c.g.position.z;
       if (dx * dx + dz * dz > 100) continue;
       const fx = Math.sin(c.g.rotation.y), fz = Math.cos(c.g.rotation.y);
@@ -353,6 +387,14 @@ function physics(dt) {
 
   rules(dt);
 }
+const branchHere = () => { const b = nearBranch(st.x, st.z); return b && b.d < b.b.hw + 1 ? b : null; };
+function currentLimit() {
+  const n = nearRoad(st.x, st.z);
+  if (n && Math.abs(n.lat) < HALF + 0.5) return limitAt(n.s);
+  const b = branchHere();
+  if (!b) return n ? limitAt(n.s) : 50;
+  return b.b.country && Math.hypot(st.x - village.x, st.z - village.z) < 270 ? 50 : b.b.limit;
+}
 function rules(dt) {
   const n = nearRoad(st.x, st.z);
   const kmh = Math.abs(st.v) * 3.6;
@@ -380,7 +422,14 @@ function rules(dt) {
       void a; void moved;
     }
     prevS = n.s; prevLat = n.lat;
-  } else prevS = null;
+  } else {
+    prevS = null;
+    if (branchHere()) {
+      const lim = currentLimit();
+      over = kmh > lim + 6 ? over + dt : 0;
+      if (over > 2.5) { penalty('speed', 3, `Превышение скорости: лимит ${lim}`, 8); over = 0; }
+    }
+  }
 }
 
 /* ---------- route job ---------- */
@@ -389,7 +438,9 @@ function updateJob(dt) {
   const n = nearRoad(st.x, st.z);
   let atStop = false, dist = 0;
   if (n && Math.abs(wrap(n.s - stop.s + 30) - 30) < 24 && n.lat > 5 && n.lat < HALF + 5) atStop = true;
-  dist = wrap(stop.s - (n ? n.s : 0)); if (dist > LEN - 40) dist = 0;
+  const onMain = n && Math.abs(n.lat) < HALF + 12;
+  if (onMain) { dist = wrap(stop.s - n.s); if (dist > LEN - 40) dist = 0; }
+  else { const p = at(stop.s); dist = Math.hypot(p.x - st.x, p.z - st.z); }
   if (job.phase === 'drive') {
     if (atStop && Math.abs(st.v) < 0.2 && st.door) {
       job.phase = 'load';
@@ -478,6 +529,9 @@ function drawMap() {
   mc.clearRect(0, 0, W, W);
   mc.strokeStyle = '#8aa0b8'; mc.lineWidth = 3; mc.beginPath();
   path.forEach((p, i) => (i ? mc.lineTo(PX(p.x), PY(p.z)) : mc.moveTo(PX(p.x), PY(p.z)))); mc.closePath(); mc.stroke();
+  mc.strokeStyle = '#66798f'; mc.lineWidth = 1.5;
+  for (const b of branches) if (b.country) { mc.beginPath(); b.pts.forEach((p, i) => (i ? mc.lineTo(PX(p.x), PY(p.z)) : mc.moveTo(PX(p.x), PY(p.z)))); mc.stroke(); }
+  mc.fillStyle = '#b9c8d8'; mc.beginPath(); mc.arc(PX(village.x), PY(village.z), 3, 0, 7); mc.fill();
   cities.forEach((c, i) => {
     mc.fillStyle = job.phase === 'drive' && i === job.target ? '#ffcc33' : '#fff';
     mc.beginPath(); mc.arc(PX(c.x), PY(c.z), 5, 0, 7); mc.fill();
@@ -490,7 +544,7 @@ let hudT = 0;
 function updateHud(info, dt) {
   msgT -= dt; if (msgT < 0) $('toast').className = '';
   hudT -= dt; if (hudT > 0) return; hudT = 0.12;
-  const n = nearRoad(st.x, st.z), limit = n ? limitAt(n.s) : 50;
+  const limit = currentLimit();
   drawDash(limit); drawMap();
   const stop = world.stops[job.target];
   const left = job.deadline - clock;
@@ -553,6 +607,7 @@ function tick(dt) {
   clock += dt;
   physics(dt);
   updateTraffic(dt);
+  updateLocal(dt);
 }
 function render(dt) {
   world.update(clock, dt);
@@ -628,4 +683,4 @@ function loop(now) {
 }
 applyEnv();
 requestAnimationFrame(loop);
-window.__game = { st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };
+window.__game = { branches, local, st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };

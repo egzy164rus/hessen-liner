@@ -103,6 +103,49 @@ export function hitSolid(x, z, rad) {
   return null;
 }
 
+/* ---------- branch roads: side streets and country roads ---------- */
+export const branches = [];
+const branchHash = new Map();
+function addBranch(pts, hw, limit, country) {
+  const c = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+  c.arcLengthDivisions = 1000;
+  const len = c.getLength(), n = Math.max(2, Math.round(len / 4));
+  const b = { hw, limit, country, len, pts: [] };
+  for (let i = 0; i <= n; i++) {
+    const p = c.getPointAt(i / n), t = c.getTangentAt(i / n);
+    const q = { x: p.x, z: p.z, tx: t.x, tz: t.z, b };
+    b.pts.push(q); addHash(branchHash, q.x, q.z, q);
+  }
+  branches.push(b);
+}
+export function nearBranch(x, z) {
+  let best = null, score = 1e9;
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of branchHash.get(cx + i + ',' + (cz + j)) || []) {
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d - p.b.hw < score) { score = d - p.b.hw; best = { p, d, b: p.b, lat: (x - p.x) * -p.tz + (z - p.z) * p.tx }; }
+  }
+  return best;
+}
+export const onBranch = (x, z, m = 0) => { const n = nearBranch(x, z); return !!n && n.d < n.b.hw + m; };
+const onPath = (x, z) => { const s = nearestS(x, z), p = at(s); return [p.x, p.z]; };
+export const village = { name: 'Рюссельсхайм', x: -1250, z: -1150 };
+addBranch([onPath(0, -350), [-130, -440], [-450, -640], [-850, -950], [village.x, village.z], [-1700, -1180], [-2200, -930], [-2700, -1000], onPath(-3000, -1150)], 4.6, 100, true);
+addBranch([[village.x, village.z], [-1000, -1500], [-550, -1780], [-150, -2250], [250, -2400], onPath(520, -2350)], 4.6, 100, true);
+for (const c of cities) {
+  const offs = [-175, -95, 95, 175];
+  for (const side of [-1, 1]) {
+    const far = side * (HALF + 100);
+    for (const d of offs) {
+      const a = at(c.s + d, side * HALF), m = at(c.s + d, side * (HALF + 50)), e = at(c.s + d, far);
+      addBranch([[a.x, a.z], [m.x, m.z], [e.x, e.z]], 4, 30);
+    }
+    const line = [];
+    for (let d = -175; d <= 175; d += 50) { const p = at(c.s + d, far); line.push([p.x, p.z]); }
+    addBranch(line, 4, 30);
+  }
+}
+
 /* ---------- textures ---------- */
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -255,6 +298,7 @@ export function buildWorld(scene) {
       const px = x + (i * w) / 4, pz = z + (j * d) / 4;
       const n = nearRoad(px * 1, pz * 1);
       if (n && Math.abs(n.lat) < HALF + 9) return;
+      if (onBranch(px, pz, 3)) return;
     }
     if (placed.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + rad * 0.75) ** 2)) return;
     if (cities.some((c) => { const p = at(c.s, HALF + 14); return Math.hypot(p.x - x, p.z - z) < 48 + rad; })) return;
@@ -288,6 +332,15 @@ export function buildWorld(scene) {
       }
     }
   }
+  // village
+  for (const b of branches.filter((b) => b.country)) for (let i = 0; i < b.pts.length; i += 6) {
+    const p = b.pts[i];
+    if (Math.hypot(p.x - village.x, p.z - village.z) > 230) continue;
+    for (const side of [-1, 1]) for (const off of [14, 34]) {
+      if (off > 20 && rnd() < 0.5) continue;
+      building(p.x - p.tz * side * off, p.z + p.tx * side * off, R(9, 13), R(9, 12), R(5, 9), Math.atan2(p.tx, p.tz), [0, 2, 3, 5][(rnd() * 4) | 0]);
+    }
+  }
   const mergeAdd = (map, mat) => map.forEach((list) => {
     const m = new THREE.Mesh(mergeGeometries(list), mat); m.castShadow = m.receiveShadow = true; scene.add(m);
   });
@@ -307,6 +360,7 @@ export function buildWorld(scene) {
       const off = side * (city ? HALF + 3 : R(HALF + 9, forest ? HALF + 75 : HALF + 30));
       const p = at(s + R(-4, 4), off), n = nearRoad(p.x, p.z);
       if (n && Math.abs(n.lat) < HALF + 2.5) continue;
+      if (onBranch(p.x, p.z, 3)) continue;
       if (!city && placed.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < (o.r + 3) ** 2)) continue;
       if (city && circDist(s, city.s) < 60) continue;
       push(trees, p.x, p.z, { x: p.x, z: p.z, k: R(0.7, 1.3), pine: !city && Math.sin(s / 800) > 0 });
@@ -337,6 +391,7 @@ export function buildWorld(scene) {
       const p = at(s + R(-0.6, 0.6), off), n = nearRoad(p.x, p.z);
       if (n && Math.abs(n.lat) < HALF + (city ? 4.4 : 1.5)) continue;
       if (cities.some((c) => circDist(s, c.s) < 50) && side > 0) continue;
+      if (onBranch(p.x, p.z, 1)) continue;
       push(tufts, p.x, p.z, [p.x, p.z, R(0.6, 1.3), R(0, 3)]);
     }
     tufts.forEach((list) => {
@@ -354,6 +409,7 @@ export function buildWorld(scene) {
     for (let s = c.s - c.r; s < c.s + c.r; s += 36) for (const side of [-1, 1]) {
       const p = at(s, side * (HALF + 1.2)), q = at(s, side * (HALF - 0.2));
       if (side > 0 && circDist(s, c.s) < 55) continue;
+      const lp = at(s, side * (HALF + 1.2)); if (onBranch(lp.x, lp.z, 1.5)) continue;
       const g = new THREE.CylinderGeometry(0.08, 0.14, 8, 6); g.translate(p.x, 4, p.z); poles.push(g);
       const h = new THREE.BoxGeometry(0.7, 0.18, 0.7); h.translate(q.x, 8, q.z); heads.push(h);
       addSolid({ x: p.x, z: p.z, r: 0.15 });
@@ -367,7 +423,7 @@ export function buildWorld(scene) {
   for (let i = 0; i < 26; i++) {
     const s = R(0, LEN); if (cityAt(s)) continue;
     const p = at(s, (rnd() < 0.5 ? -1 : 1) * R(160, 450)), n = nearRoad(p.x, p.z);
-    if (n && Math.abs(n.lat) < 40) continue;
+    if ((n && Math.abs(n.lat) < 40) || onBranch(p.x, p.z, 30)) continue;
     const t = new THREE.Mesh(new THREE.CylinderGeometry(1, 2.2, 70, 8), white); t.position.set(p.x, 35, p.z); scene.add(t);
     const rot = new THREE.Group(); rot.position.set(p.x, 70, p.z); rot.rotation.y = p.h;
     for (let b = 0; b < 3; b++) {
@@ -384,6 +440,38 @@ export function buildWorld(scene) {
     const hill = new THREE.Mesh(new THREE.ConeGeometry(R(350, 800), R(90, 300), 9), hillM);
     hill.position.set(-1200 + Math.cos(a) * R(3800, 4600), 20, -1400 + Math.sin(a) * R(3600, 4400));
     scene.add(hill);
+  }
+
+  /* ---------- draw branch roads ---------- */
+  {
+    const surf = [], marks = [];
+    const strip = (out, pts, a, b, y, dashed) => {
+      const pos = [], uv = [], idx = [], norm = [];
+      pts.forEach((p, i) => {
+        pos.push(p.x - p.tz * a, y, p.z + p.tx * a, p.x - p.tz * b, y, p.z + p.tx * b);
+        uv.push(0, i / 2, (b - a) / 8, i / 2); norm.push(0, 1, 0, 0, 1, 0);
+        if (i < pts.length - 1 && !(dashed && i % 3)) {
+          const q = pts[i + 1], n = nearRoad((p.x + q.x) / 2, (p.z + q.z) / 2);
+          if (!n || Math.abs(n.lat) > HALF - 0.3) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+        }
+      });
+      if (!idx.length) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx); out.push(g);
+    };
+    branches.forEach((b, bi) => {
+      // chunked so that off-screen parts are culled
+      for (let i = 0; i < b.pts.length - 1; i += 60) {
+        const part = b.pts.slice(i, i + 61), s = [], m = [];
+        strip(s, part, -b.hw, b.hw, 0.1 + (bi % 5) * 0.002);
+        strip(m, part, -0.08, 0.08, 0.125, true);
+        if (b.country) for (const side of [-1, 1]) strip(m, part, side * (b.hw - 0.35), side * (b.hw - 0.2), 0.125);
+        for (const [list, mat] of [[s, roadMat], [m, lineMat]]) if (list.length) { const mesh = new THREE.Mesh(mergeGeometries(list), mat); mesh.receiveShadow = true; scene.add(mesh); }
+      }
+    });
   }
 
   /* ---------- road signs ---------- */
@@ -409,6 +497,19 @@ export function buildWorld(scene) {
     signAt(c.s - c.r, HALF + 3.5, textSign([c.name.toUpperCase(), c.de.replace(' Hbf', '')], '#f5cf1d', '#111'), 4, 2, 3.2);
     round(c.s - c.r + 12, 50); round(c.s - c.r - 160, 70); round(c.s + c.r + 8, 70); round(c.s + c.r + 165, 100);
     for (const d of [900, 450]) signAt(c.s - c.r - d, HALF + 4.5, textSign([`A${c.tall ? 3 : c.x > 0 ? 5 : 60}  ${c.name}`, `${d + c.r} m  🚌`], '#14539a', '#fff'), 6, 3, 5);
+  }
+
+  {
+    const vt = textSign(['RÜSSELSHEIM'], '#f5cf1d', '#111', 512, 160);
+    for (const b of branches.filter((b) => b.country)) for (let i = 1; i < b.pts.length; i++) {
+      const p = b.pts[i], q = b.pts[i - 1];
+      const d = (o) => Math.hypot(o.x - village.x, o.z - village.z);
+      if ((d(p) < 270) === (d(q) < 270)) continue;
+      const dir = d(p) < d(q) ? 1 : -1, x = p.x - p.tz * dir * 6, z = p.z + p.tx * dir * 6;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.1), new THREE.MeshStandardMaterial({ map: vt }));
+      m.position.set(x, 2.2, z); m.rotation.y = Math.atan2(p.tx * dir, p.tz * dir) + Math.PI; scene.add(m);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.7, 6), poleM); post.position.set(x, 0.85, z); scene.add(post);
+    }
   }
 
   /* ---------- bus stations ---------- */
