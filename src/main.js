@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd, branches, nearBranch, village } from './world.js';
 import { makeBus, makeCar } from './bus.js';
+import { addScenery, blobShadow } from './extras.js';
 import { skyU, makeSky, makeEnv, makeComposer } from './gfx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,6 +43,8 @@ const world = buildWorld(scene);
 const { composer, bloom } = makeComposer(renderer, scene, camera);
 composer.setPixelRatio(PR); composer.setSize(W, H);
 const B = makeBus(); scene.add(B.bus);
+addScenery(scene);
+B.bus.add(blobShadow(2.6, 13));
 
 /* ---------- time of day & weather ---------- */
 const TIMES = [
@@ -75,11 +78,12 @@ rainMesh.frustumCulled = false; rainMesh.visible = false; scene.add(rainMesh);
 
 /* ---------- state ---------- */
 const startStop = world.stops[0];
+let manualTickets = true;
 const st = { x: 0, z: 0, h: 0, v: 0, steer: 0, throttle: 0, brake: 0, gear: 1, rpm: 600, ratio: 1, park: true, air: 9, retarder: 0, cruise: 0, door: false, doorK: 0, blink: 0, lights: 0, wipers: false, odo: 0, fuel: 96 };
 function placeAt(s, off) { const p = at(s, off); Object.assign(st, { x: p.x, z: p.z, h: p.h, v: 0, steer: 0, cruise: 0 }); }
 placeAt(startStop.s - 16, LANE[1]);
 
-const job = { target: 0, phase: 'load', timer: 0, board: 0, alight: 0, pax: 0, money: 0, rating: 100, deadline: 0, trips: 0, waiting: 18 };
+const job = { target: 0, phase: 'load', timer: 0, board: 0, alight: 0, pax: 0, money: 0, rating: 100, deadline: 0, trips: 0, waiting: 9 };
 const nextName = () => world.stops[job.target].city.name;
 B.setDest('FRANKFURT ZOB');
 
@@ -95,7 +99,7 @@ function penalty(kind, pts, text, cd = 6) {
 }
 
 /* ---------- audio ---------- */
-let ac, engOsc, engOsc2, engGain, engFilter, noiseGain, rainGain, hornGain, muted = false, master;
+let ac, engOsc, engOsc2, engGain, engFilter, noiseGain, rainGain, hornGain, muted = false, master, turbo, turboGain, rumble, wasBraking = false;
 function initAudio() {
   if (ac) return;
   ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination);
@@ -111,6 +115,8 @@ function initAudio() {
     const g = ac.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); return g;
   };
   noiseGain = loop(600, 'lowpass'); rainGain = loop(2500, 'highpass');
+  turbo = ac.createOscillator(); turbo.type = 'sine'; turboGain = ac.createGain(); turboGain.gain.value = 0; turbo.connect(turboGain).connect(master); turbo.start();
+  rumble = ac.createOscillator(); rumble.type = 'triangle'; const rg = ac.createGain(); rg.gain.value = 0.09; rumble.connect(rg).connect(master); rumble.start();
   hornGain = ac.createGain(); hornGain.gain.value = 0; hornGain.connect(master);
   for (const f of [311, 370]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(hornGain); o.start(); }
 }
@@ -201,6 +207,10 @@ wheelEl.addEventListener('pointermove', (e) => {
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) wheelEl.addEventListener(ev, () => (wheelInput.id = null));
 addEventListener('contextmenu', (e) => e.preventDefault());
 
+document.querySelectorAll('[data-t]').forEach((el) => (el.onclick = () => {
+  manualTickets = el.dataset.t === '1';
+  document.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('sel', x === el));
+}));
 $('more').onclick = () => $('extra').classList.toggle('open');
 document.querySelectorAll('[data-q]').forEach((el) => (el.onclick = () => {
   quality = el.dataset.q;
@@ -215,7 +225,8 @@ function applyQuality() {
   scene.traverse((o) => { if (o.userData.tuft) o.visible = quality !== 'medium'; });
 }
 $('start').onclick = async () => {
-  started = true; $('menu').hidden = true; initAudio(); toast('Откройте двери кнопкой «Двери» и примите пассажиров');
+  started = true; $('menu').hidden = true; initAudio();
+  announce([['Добро пожаловать на борт', 'ru-RU']]); toast('Откройте двери кнопкой «Двери» и примите пассажиров');
   if (!touch) return;
   try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch { /* not supported: the page rotates itself */ }
 };
@@ -235,6 +246,7 @@ for (let i = 0; i < NC; i++) {
   c.dir = dir; c.lane = truck ? 1 : (i >> 1) % 2;
   c.s = wrap(startStop.s + 90 + (i * LEN) / NC + rnd() * 40); c.v = 10;
   c.pref = truck ? 22 : 29 + rnd() * 12; c.truck = truck;
+  c.g.add(blobShadow(truck ? 2.5 : 1.9, truck ? 9 : 4.6));
   scene.add(c.g); cars.push(c);
 }
 function updateTraffic(dt) {
@@ -280,7 +292,7 @@ branches.filter((b) => b.country).forEach((b, bi) => {
   for (let i = 0; i < 7; i++) {
     const c = makeCar(COLORS[(i * 3 + bi) % COLORS.length]);
     Object.assign(c, { b, dir: i % 2 ? 1 : -1, t: ((i + 0.5) / 7) * b.len, v: 0 });
-    scene.add(c.g); local.push(c);
+    c.g.add(blobShadow(1.9, 4.6)); scene.add(c.g); local.push(c);
   }
 });
 function updateLocal(dt) {
@@ -447,7 +459,7 @@ function updateJob(dt) {
       const docked = n.lat > HALF - 0.6;
       const late = clock - job.deadline;
       job.alight = job.target === 0 ? job.pax : Math.round(job.pax * (0.3 + Math.random() * 0.4));
-      job.waiting = 8 + Math.floor(Math.random() * 16);
+      job.waiting = 6 + Math.floor(Math.random() * 10);
       let bonus = Math.round(120 + job.pax * 6);
       if (late <= 0) bonus += 80; else job.rating = Math.max(0, job.rating - Math.min(10, Math.ceil(late / 15)));
       if (docked) { job.rating = Math.min(100, job.rating + 5); bonus += 40; }
@@ -456,28 +468,99 @@ function updateJob(dt) {
     }
   } else if (st.door && atStop) {
     job.timer += dt;
-    if (job.timer > 0.45) {
+    if (job.timer > 0.6 && st.doorK > 0.8) {
       job.timer = 0;
-      if (job.alight > 0) { job.alight--; job.pax--; blip(440, 0.07, 0.03, 'sine'); }
-      else if (job.waiting > 0 && job.pax < B.riders.length) { job.waiting--; job.pax++; job.money += 19; blip(1320, 0.08, 0.04, 'sine'); }
+      if (job.alight > 0) { job.alight--; job.pax--; spawnAlighting(stop); blip(440, 0.07, 0.03, 'sine'); }
+      else if (job.waiting > 0 && !ticket && walkers.filter((w) => w.in).length < 2 && job.pax + walkers.filter((w) => w.in).length < B.riders.length) {
+        job.waiting--; spawnBoarding(job.waiting);
+      }
     }
-  } else if (job.alight === 0 && (job.waiting === 0 || job.pax >= B.riders.length) && !st.door) {
+  } else if (job.alight === 0 && (job.waiting === 0 || job.pax >= B.riders.length) && !st.door && !walkers.some((w) => w.in) && !ticket) {
     job.target = (job.target + 1) % world.stops.length;
     job.phase = 'drive';
     const d = wrap(world.stops[job.target].s - stop.s);
     job.deadline = clock + d / 17 + 45;
     B.setDest(world.stops[job.target].city.de.toUpperCase().replace(' HBF', ' ZOB'));
+    const de = world.stops[job.target].city.de.replace(' Hbf', ' Hauptbahnhof');
+    announce([['Nächster Halt: ' + de, 'de-DE'], ['Следующая остановка: ' + nextName() + '. Пристегните ремни', 'ru-RU']]);
     toast(`Посадка окончена. Следующая остановка: ${nextName()}. Снимите тормоз ${touch ? '(кнопка Ⓟ)' : '(Пробел)'}`);
   }
+  // doors closed early: whoever has not got in yet goes back to the platform
+  if (!st.door) {
+    for (let i = walkers.length - 1; i >= 0; i--) if (walkers[i].in) { job.waiting++; removeWalker(i); }
+    if (ticket) { job.waiting++; closeTicket(); }
+  }
+  updateWalkers(dt);
   // drove off without finishing boarding
   if (job.phase === 'load' && !st.door && n && (job.waiting || job.alight) && Math.abs(wrap(n.s - stop.s + LEN / 2) - LEN / 2) > 90) {
     if (job.waiting) job.rating = Math.max(0, job.rating - 8);
+    closeTicket();
     job.waiting = 0; job.alight = 0; toast('Вы уехали без части пассажиров', true);
   }
   B.riders.forEach((r, i) => (r.visible = i < job.pax));
   updatePeople(stop);
   return { dist, atStop };
 }
+/* boarding, alighting and ticket sales */
+const walkers = [];
+let ticket = null, sold = 0;
+const PRICES = { 'Франкфурт': 14, 'Дармштадт': 9, 'Майнц': 12 };
+const doorPoint = (z) => B.bus.localToWorld(new THREE.Vector3(-1.7, 0, z));
+function spawnWalker(from, to, into, colorIdx) {
+  const g = people[colorIdx % people.length].clone(); g.visible = true; g.position.copy(from); scene.add(g);
+  walkers.push({ g, to, in: into, k: 0 });
+}
+function removeWalker(i) { scene.remove(walkers[i].g); walkers.splice(i, 1); }
+function spawnBoarding(i) { spawnWalker(people[i % people.length].position.clone(), doorPoint(5.35), true, i); }
+function spawnAlighting(stop) {
+  const q = at(stop.s - 12 + Math.random() * 8, HALF + 9.5);
+  spawnWalker(doorPoint(-1.1), new THREE.Vector3(q.x, 0.22, q.z), false, (Math.random() * 24) | 0);
+}
+function updateWalkers(dt) {
+  for (let i = walkers.length - 1; i >= 0; i--) {
+    const w = walkers[i], dx = w.to.x - w.g.position.x, dz = w.to.z - w.g.position.z, d = Math.hypot(dx, dz);
+    w.k += dt * 9;
+    if (d > 0.25) {
+      const step = Math.min(d, dt * 2.6);
+      w.g.position.x += (dx / d) * step; w.g.position.z += (dz / d) * step;
+      w.g.position.y = 0.2 + Math.abs(Math.sin(w.k)) * 0.06;
+      w.g.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
+      w.g.children[0].rotation.z = Math.sin(w.k) * 0.5; w.g.children[1].rotation.z = -Math.sin(w.k) * 0.5;
+    } else {
+      const into = w.in; removeWalker(i);
+      if (into) board();
+    }
+  }
+}
+function board() {
+  sold++;
+  // every third passenger pays cash at the door, the rest show a phone ticket
+  if (manualTickets && sold % 3 === 1) return openTicket();
+  job.pax++; job.money += PRICES[nextCity()]; blip(1320, 0.08, 0.04, 'sine');
+}
+const nextCity = () => world.stops[(job.target + 1) % world.stops.length].city.name;
+function openTicket() {
+  const dest = nextCity(), price = PRICES[dest], cash = price < 10 ? 10 : 20, change = cash - price;
+  const options = [change, change + 1 + ((Math.random() * 2) | 0), Math.max(0, change - 2)].sort(() => Math.random() - 0.5);
+  ticket = { change, price };
+  $('ticket').innerHTML = `<div>«Один билет до <b>${dest}</b>, пожалуйста»</div><div>Билет <b>${price} €</b> · получено <b>${cash} €</b> · сдача?</div><div class="row">${options.map((o) => `<button data-c="${o}">${o} €</button>`).join('')}</div>`;
+  $('ticket').hidden = false;
+  $('ticket').querySelectorAll('button').forEach((b) => (b.onclick = () => {
+    if (!ticket) return;
+    if (+b.dataset.c === ticket.change) { job.money += ticket.price; job.rating = Math.min(100, job.rating + 1); blip(1320, 0.1, 0.06, 'sine'); toast('Danke! Сдача верная'); }
+    else { job.rating = Math.max(0, job.rating - 3); job.money += ticket.price; blip(200, 0.25, 0.08); toast(`Неверная сдача, нужно ${ticket.change} €  −3`, true); }
+    job.pax++; closeTicket();
+  }));
+}
+function closeTicket() { ticket = null; $('ticket').hidden = true; }
+
+/* stop announcements through the phone's speech synthesiser */
+function announce(lines) {
+  if (muted || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  for (const [text, lang] of lines) { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.98; speechSynthesis.speak(u); }
+}
+
 // people waiting on the platforms
 const people = Array.from({ length: 24 }, (_, i) => {
   const g = new THREE.Group();
@@ -541,6 +624,22 @@ function drawMap() {
   mc.fillStyle = '#2ee66b'; mc.beginPath(); mc.moveTo(x + dx * 10, y + dy * 10); mc.lineTo(x - dx * 6 - dy * 6, y - dy * 6 + dx * 6); mc.lineTo(x - dx * 6 + dy * 6, y - dy * 6 - dx * 6); mc.fill();
 }
 let hudT = 0;
+/* what is coming up: red light or bend */
+function navHint() {
+  const n = nearRoad(st.x, st.z);
+  if (!n || Math.abs(n.lat) > HALF + 1) return '';
+  const dir = Math.sin(st.h) * n.p.tx + Math.cos(st.h) * n.p.tz > 0 ? 1 : -1;
+  for (const l of world.lights) {
+    const d = wrap((l.s - n.s) * dir);
+    if (d > 8 && d < 220) return `🚦 ${Math.round(d / 10) * 10} м · ${l.state === 'g' ? 'зелёный' : l.state === 'r' ? 'красный' : 'жёлтый'}`;
+  }
+  const h0 = at(n.s).h;
+  for (let d = 60; d <= 320; d += 20) {
+    let turn = at(n.s + d * dir).h - h0; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.abs(turn) > 0.55) return `${turn * 1 > 0 ? '↰ Поворот налево' : '↱ Поворот направо'} · ${d} м`;
+  }
+  return '';
+}
 function updateHud(info, dt) {
   msgT -= dt; if (msgT < 0) $('toast').className = '';
   hudT -= dt; if (hudT > 0) return; hudT = 0.12;
@@ -551,6 +650,7 @@ function updateHud(info, dt) {
   $('task').innerHTML = job.phase === 'drive'
     ? `<b>Едем в ${stop.city.name}</b><br>${info.dist > 950 ? (info.dist / 1000).toFixed(1) + ' км' : Math.round(info.dist) + ' м'} · <span class="${left < 0 ? 'red' : ''}">${left < 0 ? 'опоздание ' : 'прибытие через '}${fmt(left)}</span><br><small>${info.atStop ? 'Остановитесь и откройте двери (F)' : 'Остановка справа по ходу. Держитесь правой стороны'}</small>`
     : `<b>Остановка ${stop.city.name}</b><br>ждут: ${job.waiting} · выходят: ${job.alight}<br><small>${!st.door && (job.waiting || job.alight) ? `Откройте двери ${touch ? '(кнопка «Двери»)' : '(F)'}` : st.door && !(job.waiting || job.alight) ? `Все на борту. Закройте двери ${touch ? '' : '(F)'}` : 'Идёт посадка…'}</small>`;
+  const hint = navHint(); if (hint && job.phase === 'drive') $('task').innerHTML += `<div class="nav">${hint}</div>`;
   $('stats').innerHTML = `👥 ${job.pax} &nbsp; 💶 ${job.money} € &nbsp; ⭐ ${job.rating}%`;
   $('speed').innerHTML = `<i>${limit}</i><b>${Math.round(Math.abs(st.v) * 3.6)}</b> км/ч · ${st.gear > 0 ? 'D' : 'R'}${st.park ? ' · Ⓟ' : ''}${st.cruise ? ' · CC' : ''}${st.retarder ? ' · R' + st.retarder : ''}${st.door ? ' · двери' : ''}${st.blink ? (st.blink > 0 ? ' · ◀' : ' · ▶') : ''}`;
 }
@@ -658,6 +758,10 @@ function render(dt) {
     noiseGain.gain.value = Math.min(0.25, Math.abs(st.v) * 0.008);
     rainGain.gain.value = rain ? 0.09 : 0;
     hornGain.gain.value = keys.KeyH ? 0.12 : 0;
+    rumble.frequency.value = st.rpm / 62;
+    turbo.frequency.value = 900 + st.rpm * 1.3; turboGain.gain.value = st.throttle * Math.min(1, Math.abs(st.v) / 8) * 0.012;
+    if (wasBraking && st.brake < 0.1) hiss(0.5);
+    wasBraking = st.brake > 0.6;
   }
   if (view === 0) {
     if (frame % 2 === 0) {
@@ -683,4 +787,4 @@ function loop(now) {
 }
 applyEnv();
 requestAnimationFrame(loop);
-window.__game = { branches, local, st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };
+window.__game = { updateJob, st0: () => st, branches, local, st, job, keys, actions, tick, world, cars, at, nearRoad, LANE };

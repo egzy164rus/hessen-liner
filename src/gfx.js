@@ -4,6 +4,26 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+
+/* warm, contrasty camera look with a soft vignette */
+const Grade = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 v;
+void main(){
+  vec3 c = texture2D(tDiffuse, v).rgb;
+  vec2 px = 1./vec2(textureSize(tDiffuse, 0));
+  vec3 blur = (texture2D(tDiffuse, v+vec2(px.x,0.)).rgb + texture2D(tDiffuse, v-vec2(px.x,0.)).rgb + texture2D(tDiffuse, v+vec2(0.,px.y)).rgb + texture2D(tDiffuse, v-vec2(0.,px.y)).rgb)*.25;
+  c += (c - blur)*.3;
+  float l = dot(c, vec3(.299,.587,.114));
+  c = mix(vec3(l), c, 1.18);
+  c = (c - .5)*1.07 + .5;
+  c *= mix(vec3(.97,.99,1.04), vec3(1.04,1.01,.96), smoothstep(.1,.8,l));
+  vec2 q = v - .5; c *= 1. - dot(q,q)*.38;
+  gl_FragColor = vec4(c, 1.);
+}`,
+};
 
 /* sky with clouds, sun disc and stars */
 export const skyU = {
@@ -58,6 +78,7 @@ export function makeComposer(renderer, scene, camera) {
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  composer.addPass(new ShaderPass(Grade));
   return { composer, bloom };
 }
 

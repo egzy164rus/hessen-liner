@@ -77,7 +77,7 @@ export function nearRoad(x, z) {
   return { s: wrap(best.s + along), lat: dx * best.rx + dz * best.rz, p: best };
 }
 export const solids = new Map(); // circles {x,z,r} and boxes {x,z,hw,hd,a}
-function addSolid(o) {
+export function addSolid(o) {
   const ext = o.r ?? Math.hypot(o.hw, o.hd);
   for (let x = Math.floor((o.x - ext) / CELL); x <= Math.floor((o.x + ext) / CELL); x++)
     for (let z = Math.floor((o.z - ext) / CELL); z <= Math.floor((o.z + ext) / CELL); z++) {
@@ -287,6 +287,7 @@ export function buildWorld(scene) {
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x5e3b33, roughness: 0.9 });
   const buckets = facades.map(() => new Map());
   const roofs = new Map();
+  const trimB = new Map(), shopB = new Map(), awnB = [new Map(), new Map(), new Map()];
   const chunk = (x, z) => Math.floor(x / 350) + ',' + Math.floor(z / 350);
   const push = (m, x, z, g) => { const k = chunk(x, z); (m.get(k) || m.set(k, []).get(k)).push(g); };
   const placed = [];
@@ -318,6 +319,25 @@ export function buildWorld(scene) {
       push(roofs, x, z, r);
     }
     addSolid({ x, z, hw: w / 2, hd: d / 2, a });
+    const part = (map, bw, bh, bd, lx, ly, lz) => { const k = new THREE.BoxGeometry(bw, bh, bd); k.translate(lx, ly, lz); k.rotateY(a); k.translate(x, 0, z); push(map, x, z, k); };
+    part(trimB, w + 0.35, 0.28, d + 0.35, 0, h - 0.1, 0);
+    part(trimB, w + 0.25, 0.2, d + 0.25, 0, 3.1, 0);
+    part(trimB, w + 0.2, 0.45, d + 0.2, 0, 0.2, 0);
+    for (const side of [-1, 1]) {
+      if (h < 60 && rnd() < 0.55) {
+        const floors = Math.min(6, Math.floor(h / 3)), lz = R(-d / 4, d / 4);
+        for (let f = 1; f < floors; f++) {
+          part(trimB, 0.9, 0.14, 2.6, side * (w / 2 + 0.45), f * 3 + 0.2, lz);
+          part(trimB, 0.06, 0.08, 2.6, side * (w / 2 + 0.88), f * 3 + 1.2, lz);
+          for (let k = -1.25; k <= 1.3; k += 0.5) part(trimB, 0.04, 0.95, 0.04, side * (w / 2 + 0.88), f * 3 + 0.72, lz + k);
+        }
+      }
+      if (cityAt(nearestS(x, z)) && rnd() < 0.7) {
+        part(shopB, 0.1, 2.2, d * 0.8, side * (w / 2 + 0.05), 1.55, 0);
+        part(awnB[(rnd() * 3) | 0], 1.1, 0.12, d * 0.8, side * (w / 2 + 0.5), 2.85, 0);
+      }
+    }
+    if (h >= 16) for (let i = 0; i < 3; i++) part(trimB, R(1.2, 3), R(0.8, 1.8), R(1.2, 3), R(-w / 3, w / 3), h + 0.6, R(-d / 3, d / 3));
   }
   for (const c of cities) {
     for (let s = c.s - c.r; s < c.s + c.r; s += 21) {
@@ -346,6 +366,9 @@ export function buildWorld(scene) {
   });
   buckets.forEach((b, i) => mergeAdd(b, facades[i]));
   mergeAdd(roofs, roofMat);
+  mergeAdd(trimB, new THREE.MeshStandardMaterial({ color: 0xbdb7ac, roughness: 0.8 }));
+  mergeAdd(shopB, new THREE.MeshStandardMaterial({ color: 0x23323d, roughness: 0.06, metalness: 0.85 }));
+  [0x9e2a2b, 0x1f5f8b, 0x2f6b3a].forEach((c, i) => mergeAdd(awnB[i], new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })));
 
   /* ---------- trees, lamps, wind turbines ---------- */
   const trunkG = new THREE.CylinderGeometry(0.22, 0.32, 2.4, 6); trunkG.translate(0, 1.2, 0);

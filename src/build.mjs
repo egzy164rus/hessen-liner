@@ -27,7 +27,7 @@ canvas{display:block}
 #menu,#pause{position:absolute;inset:0;background:rgba(5,10,16,.78);display:flex;overflow:auto;z-index:5;touch-action:pan-y}
 #menu[hidden],#pause[hidden]{display:none}
 .card{max-width:620px;padding:14px 20px;margin:auto}
-h1{margin:0 0 6px;font-size:24px}
+h1{margin:0 0 4px;font-size:22px}
 table{width:100%;font-size:13px;border-collapse:collapse;margin:8px 0}
 td{padding:2px 6px;border-bottom:1px solid #ffffff22}td b{color:#7fe0a0}
 button{font:inherit}
@@ -36,6 +36,11 @@ button{font:inherit}
 .q button{border:1px solid #ffffff55;background:none;color:#fff;border-radius:8px;padding:7px 14px}
 .q button.sel{background:#17a34a;border-color:#17a34a}
 #touch,.tonly{display:none}
+#ticket{position:absolute;left:50%;top:40%;transform:translateX(-50%);background:#0b121cf2;border:1px solid #ffffff44;border-radius:14px;padding:10px 16px;text-align:center;font-size:14px;z-index:4;white-space:nowrap;line-height:1.7}
+#ticket[hidden]{display:none}
+#ticket .row{display:flex;gap:10px;justify-content:center;margin-top:4px}
+#ticket button{min-width:74px;height:42px;border:0;border-radius:10px;background:#17a34a;color:#fff;font-weight:700}
+.nav{margin-top:3px;color:#ffd24a;font-weight:700}
 @media (pointer:coarse){
  #touch,.tonly{display:block}.donly{display:none}
  #touch button{border-radius:12px;border:1px solid #ffffff55;background:#0a0f1699;color:#fff;font-size:13px;touch-action:none;padding:0 8px;min-width:48px;height:40px}
@@ -63,6 +68,7 @@ button{font:inherit}
 <div id="task" class="p"></div><div id="stats" class="p"></div>
 <canvas id="map" width="190" height="190"></canvas>
 <div id="speed" class="p"></div><div id="toast"></div>
+<div id="ticket" hidden></div>
 <div id="touch">
  <div id="top">${btn('KeyF', 'Двери')}${btn('KeyV', 'Камера')}${btn('KeyL', 'Фары')}<button id="more">☰ Ещё</button></div>
  <div id="extra">${btn('KeyX', 'D / R')}${btn('KeyC', 'Круиз')}${btn('KeyB', 'Ретардер')}${btn('KeyK', 'Дворники')}${btn('KeyN', 'Время')}${btn('KeyM', 'Дождь')}${btn('KeyH', 'Гудок')}${btn('KeyR', 'На дорогу')}${btn('KeyO', 'Звук')}${btn('KeyP', 'Пауза')}</div>
@@ -84,6 +90,7 @@ button{font:inherit}
 </table>
 <p class="tonly" style="font-size:13px">Как начать: «Двери» → дождитесь посадки → «Двери» → «Ⓟ Тормоз» → ГАЗ. Крутите руль большим пальцем.</p>
 <div class="q">Графика: <button data-q="ultra" class="sel">Ультра</button><button data-q="high">Высокая</button><button data-q="medium">Средняя</button></div>
+<div class="q">Билеты: <button data-t="1" class="sel">Продаю сам</button><button data-t="0">Автоматически</button></div>
 <button id="start">Начать смену</button>
 </div></div>
 <div id="pause" hidden><div class="card"><h1>Пауза</h1><button data-k="KeyP" id="resume">Продолжить</button></div></div>
