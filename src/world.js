@@ -128,7 +128,11 @@ export function nearBranch(x, z) {
   }
   return best;
 }
-export const onBranch = (x, z, m = 0) => { const n = nearBranch(x, z); return !!n && n.d < n.b.hw + m; };
+let forecourt = null;
+export const onBranch = (x, z, m = 0) => {
+  if (forecourt && Math.hypot(x - forecourt.x, z - forecourt.z) < 26 + m) return true;
+  const n = nearBranch(x, z); return !!n && n.d < n.b.hw + m;
+};
 const onPath = (x, z) => { const s = nearestS(x, z), p = at(s); return [p.x, p.z]; };
 export const village = { name: 'Рюссельсхайм', x: -1250, z: -1150 };
 addBranch([onPath(0, -350), [-130, -440], [-450, -640], [-850, -950], [village.x, village.z], [-1700, -1180], [-2200, -930], [-2700, -1000], onPath(-3000, -1150)], 4.6, 100, true);
@@ -145,6 +149,12 @@ for (const c of cities) {
     for (let d = -175; d <= 175; d += 50) { const p = at(c.s + d, far); line.push([p.x, p.z]); }
     addBranch(line, 4, 30);
   }
+}
+
+{
+  const pts = branches[0].pts, d = (p) => Math.hypot(p.x - village.x - 230, p.z - village.z);
+  const p = pts.reduce((a, b) => (d(b) < d(a) ? b : a));
+  forecourt = { x: p.x - p.tz * 14, z: p.z + p.tx * 14 };
 }
 
 /* ---------- textures ---------- */

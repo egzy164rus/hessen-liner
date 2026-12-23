@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd, branches, nearBranch, village } from './world.js';
+import { buildWorld, at, wrap, path, LEN, HALF, LANE, nearRoad, hitSolid, limitAt, isAutobahn, cityAt, cities, rnd, branches, nearBranch, village, onBranch } from './world.js';
 import { makeBus, makeCar } from './bus.js';
 import { addScenery, blobShadow } from './extras.js';
 import { addStreetDetails } from './detail.js';
+import { makePerson } from './people.js';
+import { buildStation } from './station.js';
 import { skyU, makeSky, makeEnv, makeComposer } from './gfx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +48,7 @@ composer.setPixelRatio(PR); composer.setSize(W, H);
 const B = makeBus(); scene.add(B.bus);
 addScenery(scene);
 addStreetDetails(scene);
+const station = buildStation(scene);
 B.bus.add(blobShadow(2.6, 13));
 
 /* ---------- time of day & weather ---------- */
@@ -85,7 +88,20 @@ const st = { x: 0, z: 0, h: 0, v: 0, steer: 0, aim: 0, rate: 0, throttle: 0, bra
 function placeAt(s, off) { const p = at(s, off); Object.assign(st, { x: p.x, z: p.z, h: p.h, v: 0, steer: 0, aim: 0, rate: 0, cruise: 0 }); }
 placeAt(startStop.s - 16, LANE[1]);
 
+const SAVE = 'hessen-liner-v1';
+let career = { money: 0, trips: 0, km: 0, fuel: 96, rating: 100 };
+try { career = { ...career, ...JSON.parse(localStorage.getItem(SAVE) || '{}') }; } catch { /* storage blocked: play without saving */ }
+const RANKS = [[0, 'Стажёр'], [5, 'Водитель'], [15, 'Опытный водитель'], [35, 'Мастер маршрута'], [70, 'Легенда автобана']];
+function rankName(trips) { return RANKS.filter(([n]) => trips >= n).pop()[1]; }
+function save() {
+  if (!started) return;
+  try {
+    localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(job.money), trips: career.trips + job.trips, km: career.km + st.odo / 1000, fuel: st.fuel, rating: job.rating }));
+  } catch { /* ignore */ }
+}
 const job = { target: 0, phase: 'load', timer: 0, board: 0, alight: 0, pax: 0, money: 0, rating: 100, deadline: 0, trips: 0, waiting: 9 };
+job.money = career.money; st.fuel = Math.max(15, career.fuel);
+$('career').textContent = `${rankName(career.trips)} · рейсов: ${career.trips} · ${career.km.toFixed(1)} км · ${career.money} €`;
 const nextName = () => world.stops[job.target].city.name;
 B.setDest('FRANKFURT ZOB');
 
@@ -364,7 +380,7 @@ function physics(dt) {
   // engine: traction limited at low speed, power limited above
   const vmax = st.gear > 0 ? 29.2 : 3.5; // 105 km/h governor
   let drive = thr * Math.min(30000, 320000 / Math.max(speed, 1));
-  if (speed > vmax) drive = 0;
+  if (speed > vmax || st.fuel <= 0) drive *= st.fuel <= 0 ? 0.12 : 0; // limp on the reserve
   let resist = speed > 0.02 ? 1100 + 3.4 * speed * speed : 0;
   const grip = rain ? 0.62 : 1;
   let braking = st.brake * 105000 * grip + (st.park ? 90000 : 0) + (st.door ? 60000 : 0);
@@ -394,7 +410,7 @@ function physics(dt) {
       if (hit.car) hit.car.v = 0;
     } else { st.x = x; st.z = z; st.h = h; }
   } else { st.x = x; st.z = z; st.h = h; }
-  st.odo += speed * dt; st.fuel = Math.max(0, st.fuel - speed * dt * 0.0006 - dt * 0.001);
+  st.odo += speed * dt; st.fuel = Math.max(0, st.fuel - speed * dt * 0.0035 - dt * 0.004);
 
   // automatic gearbox (for sound and tachometer)
   const bounds = [0, 4, 8, 12.5, 17.5, 23, 31];
@@ -471,6 +487,8 @@ function updateJob(dt) {
       if (late <= 0) bonus += 80; else job.rating = Math.max(0, job.rating - Math.min(10, Math.ceil(late / 15)));
       if (docked) { job.rating = Math.min(100, job.rating + 5); bonus += 40; }
       job.money += bonus; job.trips++;
+      const rank = rankName(career.trips + job.trips);
+      if (rank !== rankName(career.trips + job.trips - 1)) setTimeout(() => toast('Новое звание: ' + rank), 3600);
       toast(`${stop.city.name}: ${late <= 0 ? 'по расписанию' : 'опоздание ' + fmt(late)}${docked ? ', точно в кармане' : ''}. +${bonus} €`);
     }
   } else if (st.door && atStop) {
@@ -569,16 +587,30 @@ function announce(lines) {
 }
 
 // people waiting on the platforms
-const people = Array.from({ length: 24 }, (_, i) => {
-  const g = new THREE.Group();
-  const col = new THREE.MeshStandardMaterial({ color: COLORS[(i * 3) % COLORS.length] });
-  const pants = new THREE.MeshStandardMaterial({ color: i % 2 ? 0x26303f : 0x4a4038 });
-  for (const x of [-0.11, 0.11]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.68, 4, 10), pants); leg.position.set(0, 0.42, x); leg.castShadow = true; g.add(leg); }
-  for (const x of [-0.31, 0.31]) { const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.55, 4, 8), col); arm.position.set(0, 1.12, x); arm.castShadow = true; g.add(arm); }
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.36, 6, 14), col); body.position.y = 1.18; body.castShadow = true;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd9a981 })); head.position.y = 1.65;
-  g.add(body, head); scene.add(g); return g;
+const people = Array.from({ length: 24 }, (_, i) => { const g = makePerson(i, true); scene.add(g); return g; });
+/* strollers on the city pavements, recycled around the bus */
+const strollers = Array.from({ length: 36 }, (_, i) => {
+  const g = makePerson(i * 7 + 3, false); g.visible = false; scene.add(g);
+  return { g, s: 0, side: i % 2 ? 1 : -1, dir: i % 4 < 2 ? 1 : -1, v: 1 + (i % 7) * 0.09, k: i, lane: 2 + (i % 3) * 0.35, live: false };
 });
+function updateStrollers(dt) {
+  const n = nearRoad(st.x, st.z);
+  for (const w of strollers) {
+    if (!n) { w.g.visible = false; w.live = false; continue; }
+    const gap = Math.abs(wrap(w.s - n.s + LEN / 2) - LEN / 2);
+    if (!w.live || gap > 190) {
+      // first placement anywhere near, later only out of sight range
+      w.s = wrap(n.s + (w.live ? (Math.random() < 0.5 ? -1 : 1) * (110 + Math.random() * 60) : Math.random() * 300 - 150));
+      w.live = true;
+    }
+    w.s = wrap(w.s + w.dir * w.v * dt); w.k += dt * 7 * w.v;
+    const off = w.side * (HALF + w.lane), p = at(w.s, off);
+    const station_ = w.side > 0 && cities.some((c) => Math.abs(wrap(w.s - c.s + LEN / 2) - LEN / 2) < 45);
+    w.g.visible = !!cityAt(w.s) && !station_ && !onBranch(p.x, p.z, 0);
+    w.g.position.set(p.x, 0.12, p.z); w.g.rotation.y = Math.atan2(p.tx * w.dir, p.tz * w.dir) - Math.PI / 2;
+    w.g.children[0].rotation.z = Math.sin(w.k) * 0.5; w.g.children[1].rotation.z = -Math.sin(w.k) * 0.5;
+  }
+}
 function updatePeople(stop) {
   const count = job.phase === 'load' || job.phase === 'drive' ? job.waiting : 0;
   people.forEach((p, i) => {
@@ -627,6 +659,7 @@ function drawMap() {
     mc.beginPath(); mc.arc(PX(c.x), PY(c.z), 5, 0, 7); mc.fill();
     mc.font = '11px sans-serif'; mc.textAlign = 'center'; mc.fillText(c.name, clamp(PX(c.x), 34, W - 34), PY(c.z) - 9);
   });
+  mc.font = '12px sans-serif'; mc.fillText('⛽', PX(station.x), PY(station.z) + 4);
   const x = PX(st.x), y = PY(st.z), dx = -Math.sin(st.h), dy = -Math.cos(st.h);
   mc.fillStyle = '#2ee66b'; mc.beginPath(); mc.moveTo(x + dx * 10, y + dy * 10); mc.lineTo(x - dx * 6 - dy * 6, y - dy * 6 + dx * 6); mc.lineTo(x - dx * 6 + dy * 6, y - dy * 6 - dx * 6); mc.fill();
 }
@@ -728,7 +761,30 @@ function tick(dt) {
   physics(dt);
   updateTraffic(dt);
   updateLocal(dt);
+  updateStrollers(dt);
+  refuel(dt);
+  autoCancel();
 }
+
+/* fuel, saved career, self-cancelling indicators */
+let fuelling = false, lowWarned = false;
+function refuel(dt) {
+  const here = Math.hypot(st.x - station.x, st.z - station.z) < station.radius;
+  if (here && Math.abs(st.v) < 0.3 && st.park && st.fuel < 99.5 && job.money > 0) {
+    if (!fuelling) { fuelling = true; toast('Заправка… не снимайте стояночный тормоз'); hiss(0.6); }
+    const add = Math.min(dt * 9, 100 - st.fuel); st.fuel += add; job.money = Math.max(0, job.money - add * 1.6);
+  } else if (fuelling) { fuelling = false; job.money = Math.round(job.money); toast(`Бак: ${Math.round(st.fuel)}%`); }
+  if (st.fuel < 20 && !lowWarned) { lowWarned = true; toast('Мало топлива! Заправка в Рюссельсхайме, отмечена на карте ⛽', true); }
+  if (st.fuel > 30) lowWarned = false;
+}
+let turned = 0;
+function autoCancel() {
+  if (!st.blink) { turned = 0; return; }
+  if (st.steer * -st.blink > 0.35) turned = 1;
+  else if (turned && Math.abs(st.steer) < 0.06) { st.blink = 0; turned = 0; }
+}
+setInterval(save, 4000);
+addEventListener('pagehide', save);
 function render(dt) {
   world.update(clock, dt);
   const info = updateJob(dt);

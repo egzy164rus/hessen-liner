@@ -26,7 +26,7 @@ canvas{display:block}
 #toast.show{opacity:1}#toast.bad{background:#b3261e}
 #menu,#pause{position:absolute;inset:0;background:rgba(5,10,16,.78);display:flex;overflow:auto;z-index:5;touch-action:pan-y}
 #menu[hidden],#pause[hidden]{display:none}
-.card{max-width:620px;padding:14px 20px;margin:auto}
+.card{max-width:620px;padding:8px 20px;margin:auto}
 h1{margin:0 0 4px;font-size:22px}
 table{width:100%;font-size:13px;border-collapse:collapse;margin:8px 0}
 td{padding:2px 6px;border-bottom:1px solid #ffffff22}td b{color:#7fe0a0}
@@ -91,6 +91,7 @@ button{font:inherit}
 <p class="tonly" style="font-size:13px">Как начать: «Двери» → дождитесь посадки → «Двери» → «Ⓟ Тормоз» → ГАЗ. Крутите руль большим пальцем.</p>
 <div class="q">Графика: <button data-q="ultra" class="sel">Ультра</button><button data-q="high">Высокая</button><button data-q="medium">Средняя</button></div>
 <div class="q">Билеты: <button data-t="1" class="sel">Продаю сам</button><button data-t="0">Автоматически</button></div>
+<div class="q">Карьера: <b id="career"></b></div>
 <button id="start">Начать смену</button>
 </div></div>
 <div id="pause" hidden><div class="card"><h1>Пауза</h1><button data-k="KeyP" id="resume">Продолжить</button></div></div>
